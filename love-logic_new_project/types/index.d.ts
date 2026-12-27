@@ -1,14 +1,18 @@
+/**
+ * `copi` has a parser and symbols but no rules of proof, so proofs cannot be checked in it.
+ */
 export type DialectName = 'lpl' | 'teller' | 'copi' | 'forallx' | 'logicbook' | (string & {});
 
 export interface DialectNameAndVersion {
   name: DialectName;
-  version: string;
+  /** A number unless a string was given to `setDialect`. */
+  version: string | number;
 }
 
 export interface DialectInfo {
   name: DialectName;
-  description?: string;
-  textbook?: string;
+  description: string;
+  textbook: string;
 }
 
 export interface Symbols {
@@ -17,21 +21,28 @@ export interface Symbols {
 
 export interface ExpressionStringifyOptions {
   /**
-   * Replace internal operator names with the current dialect's symbols.
-   * Defaults to `true`.
+   * Use the current dialect's symbols. If `false`, use the symbols the expression was
+   * written with. Defaults to `true`.
    */
   replaceSymbols?: boolean;
   /**
-   * Override the symbol table used during stringification.
+   * Use these symbols instead of the current dialect's.
+   *
+   * Note: `toString` sets this on the object it is given, so use a new options object each
+   * time. (Otherwise the symbols will not change when the dialect does.)
    */
   symbols?: Symbols;
 }
 
+/** A possible situation. Sentence letters are keys of the world itself: `{ A: true }`. */
 export interface World {
-  domain: unknown[];
-  names: Record<string, unknown>;
-  predicates: Record<string, unknown[][]>;
-  [key: string]: unknown;
+  /** Without a domain, every universal is true and every existential and identity false. */
+  domain?: unknown[];
+  names?: Record<string, unknown>;
+  /** Each extension is a list of tuples. A missing predicate is true of nothing. */
+  predicates?: Record<string, unknown[][]>;
+  /** The truth value of a sentence letter. A missing letter is false. */
+  [sentenceLetter: string]: unknown;
 }
 
 export interface PredicateRef {
@@ -39,62 +50,192 @@ export interface PredicateRef {
   arity: number;
 }
 
+export type SentenceType =
+  | 'sentence_letter'
+  | 'value'
+  | 'predicate'
+  | 'identity'
+  | 'not'
+  | 'and'
+  | 'or'
+  | 'arrow'
+  | 'double_arrow'
+  | 'nand'
+  | 'nor'
+  | 'universal_quantifier'
+  | 'existential_quantifier'
+  /** Matches any sentence, as `φ` does. */
+  | 'expression_variable'
+  /** `[a]` on its own, as the premise of a subproof. */
+  | 'box';
+
+export type TermType =
+  | 'name'
+  | 'variable'
+  /** `a^` in Teller's notation. */
+  | 'name_hat'
+  /** Matches any term, as `α` and `τ` do. */
+  | 'term_metavariable'
+  /** Matches only a `name_hat`. */
+  | 'term_metavariable_hat';
+
+/** The parts of an expression. Which are present depends on `type`. */
+export interface ExpressionParts<Part> {
+  type: SentenceType | TermType | 'substitution';
+  /** Operand of `not`, scope of a quantifier or left operand of a connective. */
+  left?: Part | null;
+  /** Right operand of a connective. */
+  right?: Part | null;
+  boundVariable?: Part;
+  /** The terms of a `predicate` or `identity`. */
+  termlist?: Part[];
+  /** Name of a `predicate` or a term. */
+  name?: string;
+  /** Of a `sentence_letter` or `expression_variable`. */
+  letter?: string;
+  /** Of a `value` (`true` or `false`). */
+  value?: boolean;
+  /** The box in `[a]F(a)`. */
+  box?: Part;
+  /** The term in a `box`. */
+  term?: Part;
+  /** Substitutions written after an expression but not applied, as in `φ[α-->β]`. */
+  substitutions?: Part[];
+  /** Of a `substitution`. */
+  from?: Part;
+  /** Of a `substitution`. `null` in `φ[α-->null]`, which requires that `α` not occur. */
+  to?: Part | null;
+  /** The operator as it was written. Ignored when comparing expressions; not cloned. */
+  symbol?: string;
+  /** Position in the text. Ignored when comparing expressions; not cloned. */
+  location?: { first_line: number; last_line: number; first_column: number; last_column: number };
+}
+
+/** An expression without methods. */
+export interface ExpressionData extends ExpressionParts<ExpressionData> {}
+
+/** What each metavariable stands for. The values have no methods. */
 export interface MatchMap {
-  [name: string]: DecoratedExpression | unknown;
+  [metavariable: string]: ExpressionData;
+}
+
+export interface MetaVariableNames {
+  inExpression: string[];
+  inBox: string[];
+  inSub: { left: string[]; right: string[] };
 }
 
 /**
- * Runtime expressions are plain objects decorated with helper methods after parsing.
- * The structural AST is intentionally typed loosely here because the supported API
- * is the method-bearing decorated object rather than every possible internal node shape.
+ * A parsed sentence, or a part of one: every part has these methods.
+ * None of the methods changes the expression except `delExtraneousProperties` and
+ * (depending on what `fn` does) `walk`.
  */
-export interface DecoratedExpression {
-  [key: string]: unknown;
-  walk(fn: (expression: unknown) => unknown): DecoratedExpression;
-  delExtraneousProperties(): void;
-  isIdenticalTo(otherExpression: unknown): boolean;
+export interface DecoratedExpression extends ExpressionParts<DecoratedExpression> {
+  /**
+   * Call `fn` on every part, innermost first, ending with this expression. Returns this
+   * expression. `fn` receives `null` for the `null` in `φ[α-->null]`.
+   */
+  walk(fn: (part: DecoratedExpression | null) => unknown): DecoratedExpression;
+  /** Removes methods, symbols and locations from this expression, in place. */
+  delExtraneousProperties(): ExpressionData;
+  /** Ignores how the expressions were written (symbols, brackets, location). */
+  isIdenticalTo(otherExpression: ExpressionData): boolean;
   clone(): DecoratedExpression;
   toString(options?: ExpressionStringifyOptions): string;
-  listMetaVariableNames(): string;
+  listMetaVariableNames(): MetaVariableNames;
   listMetaVariableNamesAsList(): string[];
-  findMatches(pattern: unknown, matches?: MatchMap, options?: unknown): MatchMap | false;
+  /**
+   * If this expression is an instance of `pattern`, returns what the metavariables stand for
+   * (`{}` if there are none). Otherwise returns `false`. Substitutions in `pattern` are
+   * optional: `F(a)` and `F(b)` both match `F(a)[a-->b]`.
+   * @param matches What some metavariables already stand for. Not modified.
+   */
+  findMatches(pattern: ExpressionData, matches?: MatchMap): MatchMap | false;
+  /** Replaces metavariables. Those missing from `matches` are left as they are. */
   applyMatches(matches: MatchMap): DecoratedExpression;
-  applySubstitutions(): DecoratedExpression;
+  /** Returns `null` if `[α-->null]` applies to something in which `α` occurs. */
+  applySubstitutions(): DecoratedExpression | null;
   containsSubstitutions(): boolean;
+  /** Every result of applying or not applying each substitution. */
   getAllSubstitutionInstances(): DecoratedExpression[];
+  /** May contain duplicates. */
   getNames(): string[];
   getPredicates(): PredicateRef[];
+  /** Sorted. May contain duplicates. */
   getSentenceLetters(): string[];
   getFreeVariableNames(): string[];
+  /** The new expression contains this one (not a clone of it). */
   negate(): DecoratedExpression;
   convertToPNFsimplifyAndSort(): DecoratedExpression;
-  isPNFExpressionEquivalent(other: unknown): boolean;
+  /**
+   * Both must already be in prenex normal form (see `convertToPNFsimplifyAndSort`).
+   * `false` does not show that they are not logically equivalent.
+   */
+  isPNFExpressionEquivalent(other: ExpressionData): boolean;
+  /** Throws if a name is missing from `world` or a variable is free. */
   evaluate(world: World): boolean;
 }
 
 export interface ProofStatus {
-  verified?: boolean;
-  getMessage?(): string;
-  [key: string]: unknown;
+  /** `false` until the line has been verified. */
+  verified: boolean;
+  /** Empty if there is nothing to say. */
+  getMessage(): string;
 }
 
 export interface ProofLine {
-  [key: string]: unknown;
-  number?: string | number;
-  sentence?: string;
-  status?: ProofStatus;
+  type: 'line' | 'blank_line' | 'divider' | 'close_branch' | 'open_branch';
+  /** The number as written in the proof, if there is one: not always a numeral. */
+  number: string;
+  /** Position in the text, counting from 1. */
+  lineNumberInSource: number;
+  /** The block this line belongs to. */
+  parent: Proof;
+  /** Missing if this is not a `line`, or if the sentence cannot be parsed. */
+  sentence?: DecoratedExpression;
+  /** Why the sentence cannot be parsed. */
+  sentenceErrors?: string;
+  status: ProofStatus;
+  /** Always `true` for blank lines and dividers. */
   verify(): boolean;
+  /** Same as `status.getMessage()`. */
+  getErrorMessage(): string;
+  /** Not available on blank lines and dividers. */
   getRuleName?(): string;
+  /** Not available on blank lines and dividers. */
+  isPremise?(): boolean;
 }
 
+/** A proof, or a subproof within it. */
 export interface Proof {
-  [key: string]: unknown;
+  type: 'block';
+  content: (ProofLine | Proof)[];
+  /** Missing for the whole proof. */
+  parent?: Proof;
+  /** Uses the rules of the current dialect, which may not be the one it was parsed in. */
   verify(): boolean;
+  /** Only call this after `verify`. (Before that, most mistakes are not listed.) */
   listErrorMessages(): string;
+  /**
+   * `lineNumber` is the position in the text, counting from 1, not the number written in the
+   * proof. Throws if there is no such line.
+   */
   getLine(lineNumber: number): ProofLine;
+  /** Leaves out premises which cannot be parsed. */
+  getPremises(): DecoratedExpression[];
+  /** `false` unless the last item is a line with a sentence which can be parsed. */
+  getConclusion(): DecoratedExpression | false;
+  /** The subproofs directly within this one. */
+  getChildren(): Proof[];
   toString(options?: { treeProof?: boolean; numberLines?: boolean }): string;
-  clone(options?: unknown): Proof;
-  detachChildren(): { children: unknown[]; childlessProof: Proof };
+  /** Writes and parses the proof, so returns an error message string if that fails. */
+  clone(options?: ProofParseOptions): Proof | string;
+  detachChildren(): { children: Proof[]; childlessProof: Proof };
+}
+
+export interface ProofParseOptions {
+  /** Allow different branches to use the same line numbers. */
+  treeProof?: boolean;
 }
 
 export interface FolApi {
@@ -110,10 +251,13 @@ export interface FolApi {
   parseUsingSystemParser(text: string): DecoratedExpression;
   /**
    * Change the global dialect used by parsing, stringification, and proof checking.
+   * All the package's entry points share it. Throws if there is no such dialect.
    */
-  setDialect(name: DialectName | DialectNameAndVersion, version?: string): void;
+  setDialect(name: DialectName | DialectNameAndVersion, version?: string | number): void;
   getCurrentDialectNameAndVersion(): DialectNameAndVersion;
+  /** Lists only dialects in which proofs can be checked. */
   getAllDialectNamesAndDescriptions(): DialectInfo[];
+  /** Throws if there is no such dialect. */
   getTextbookForDialect(name?: DialectName): string | undefined;
   getLanguageNames(): string[];
   getPredLanguageName(): string;
@@ -132,9 +276,10 @@ export interface FolApi {
 export interface ProofApi {
   /**
    * Parse proof text. Returns a decorated proof object on success, or an error message string
-   * when the proof cannot be parsed.
+   * when the proof cannot be parsed. (A sentence or justification which cannot be parsed is
+   * not an error here: it is reported when the proof is verified.)
    */
-  parse(text: string, options?: unknown): Proof | string;
+  parse(text: string, options?: ProofParseOptions): Proof | string;
 }
 
 /**
@@ -207,10 +352,10 @@ export declare const symbols: Record<string, Symbols>;
 
 export declare function parse(text: string, parser?: unknown): DecoratedExpression;
 export declare function parseUsingSystemParser(text: string): DecoratedExpression;
-export declare function setDialect(name: DialectName | DialectNameAndVersion, version?: string): void;
+export declare function setDialect(name: DialectName | DialectNameAndVersion, version?: string | number): void;
 export declare function getCurrentDialectNameAndVersion(): DialectNameAndVersion;
 export declare function getAllDialectNamesAndDescriptions(): DialectInfo[];
 export declare function getTextbookForDialect(name?: DialectName): string | undefined;
 export declare function getLanguageNames(): string[];
 export declare function getPredLanguageName(): string;
-export declare function parseProof(text: string, options?: unknown): Proof | string;
+export declare function parseProof(text: string, options?: ProofParseOptions): Proof | string;

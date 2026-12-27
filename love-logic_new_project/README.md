@@ -235,7 +235,7 @@ Run the full verification matrix:
 - docs doctests
 - example programs
 - the package build
-- smoke tests against the built ESM package and browser global bundle
+- tests of the built ESM package and browser global bundle, including a check that the TypeScript declarations describe what functions really return
 
 ## Parser regeneration
 
@@ -246,6 +246,7 @@ Run the full verification matrix:
 
 ## Documentation
 
+- for anyone (or any agent) changing this library: `AGENTS.md` at the top of the repository
 - entry point: `docs/README.md`
 - docs live in `docs/`
 - examples live in `examples/`
