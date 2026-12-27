@@ -1,6 +1,7 @@
 import {
   fol,
   proof,
+  tree,
   symbols,
   parse,
   parseUsingSystemParser,
@@ -19,6 +20,7 @@ const globalScope =
 const loveLogic = {
   fol,
   proof,
+  tree,
   symbols,
   parse,
   parseUsingSystemParser,
@@ -33,5 +35,6 @@ const loveLogic = {
 
 globalScope.fol = fol;
 globalScope.proof = proof;
+globalScope.tree = tree;
 globalScope.symbols = symbols;
 globalScope.loveLogic = loveLogic;

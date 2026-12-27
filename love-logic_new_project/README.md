@@ -3,6 +3,7 @@ Parsers for a first-order language and for Fitch-style proofs. Includes:
 - evaluation of FOL sentences against possible worlds
 - conversion to prenex normal form
 - pattern matching and substitution on logical forms
+- creating, checking and storing tree proofs
 - declarative specification of Fitch rules
 
 ```coffee
@@ -109,11 +110,12 @@ npm login --scope=@butterfill --auth-type=legacy --registry=https://npm.pkg.gith
 From `love-logic_new_project/`:
 
 ```bash
-npm run test:all
 npm publish
 ```
 
-`prepack` already runs `npm run build`, so publishing will include fresh `dist/` artifacts.
+This first runs `npm run test:all` (via `prepublishOnly`) and stops if anything fails. That includes `test-package/public-api.test.mjs`, which checks that the package still provides everything applications rely on, `tree` included. If it fails because something is missing, restore it rather than editing the list.
+
+`prepack` runs `npm run build`, so publishing will include fresh `dist/` artifacts.
 
 ### Install from the private registry
 
@@ -153,6 +155,7 @@ The global bundle provides:
 
 - `window.fol`
 - `window.proof`
+- `window.tree`
 - `window.symbols`
 - `window.loveLogic`
 
@@ -162,7 +165,10 @@ The intended public API centers on:
 
 - `fol`
 - `proof`
+- `tree`
 - `symbols`
+
+Applications such as `love-logic-server` depend on this, so do not remove anything because it looks unused in this repository (as `tree` does). The complete list is in `test-package/public-api.test.mjs`.
 
 Common `fol` methods:
 
@@ -194,6 +200,14 @@ Common parsed proof methods:
 - `listErrorMessages()`
 - `getLine(lineNumber)`
 - `toString(options?)`
+
+Tree proofs (see `docs/tree_proofs.md`):
+
+- `tree.makeTreeProof(text)`
+- `tree.decorateTreeProof(storedTreeProof)`
+- `tree.fromSequent(text)`
+- `tree.convertProofToTreeProof(proof)`
+- `tree.areDistinctProofs(first, second)`
 
 ## Tests
 
@@ -241,6 +255,7 @@ Run the full verification matrix:
 - The source code remains CoffeeScript-based and the existing runtime behavior is intentionally preserved.
 - The package now ships a documented ESM interface and handwritten TypeScript declarations for the supported public API.
 - `_browserify/` is retained as historical context, but the supported browser artifact is now produced by `npm run build`.
+- The new browser bundle is not a drop-in replacement for the old one: it provides `window.tree` without the functions for displaying and editing tree proofs. The original (Meteor) version of `love-logic-server` needs those, so it stays on its own copy of the old bundle. New releases are for its replacement.
 
 ## Project status and license
 
