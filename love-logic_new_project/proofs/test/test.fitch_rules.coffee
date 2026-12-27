@@ -43,9 +43,9 @@ describe "fitch_rules", ->
     
   
 
-  it "allows universal elimination when the variable is not free in the body", ->
-    testProof("∀x F(a)   Premise\nF(a)      ∀ Elim 1", true)
-    testProof("∀x ∃x F(x)   Premise\n∃x F(x)      ∀ Elim 1", true)
+  it "does not allow universal elimination on a quantifier which binds nothing", ->
+    testProof("∀x F(a)   Premise\nF(a)      ∀ Elim 1", false)
+    testProof("∀x ∃x F(x)   Premise\n∃x F(x)      ∀ Elim 1", false)
 
   it "spots a mistake in universal intro", ->
     text = '''

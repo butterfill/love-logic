@@ -22,6 +22,7 @@ _ = require 'lodash'
 
 util = require '../util'
 substitute = require '../substitute'
+normalForm = require '../normal_form'
 fol = require '../fol'
 
 
@@ -371,16 +372,16 @@ matches = (sentence) ->
   # All check functions must return (1) false if check fails, or 
   # the new matches involved in applying the rule if check succeeds
   # (if there are no new matches, just return `priorMatches`)
-  baseCheck = (line, priorMatches, o) ->
-    test = doesLineMatchPattern(line, pattern, priorMatches, o)
+  baseCheck = (line, priorMatches) ->
+    test = doesLineMatchPattern(line, pattern, priorMatches)
     return test
   checkFunctions = [baseCheck]
   rulePart = {
     pattern : pattern
-    check : (line, priorMatches, o) ->
+    check : (line, priorMatches) ->
       currentMatches = priorMatches
       for f in checkFunctions
-        test = f(line, currentMatches, o)
+        test = f(line, currentMatches)
         # if test is false
         #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
         # else
@@ -406,6 +407,16 @@ matches = (sentence) ->
       newNameCheck = (line, priorMatches) ->
         nameThatMustBeNewClone = nameThatMustBeNew.clone()
         nameThatMustBeNewClone = nameThatMustBeNewClone.applyMatches(priorMatches).applySubstitutions()
+        if nameThatMustBeNewClone.type is 'term_metavariable'
+          # The quantifier binds nothing so there is no name.  Existential elimination does not
+          # allow this, except where another quantifier binds the same variable, as in 
+          # `exists x exists x F(x)`.  In that case, count the variable as the name.
+          variable = _.first(pattern.clone().applyMatches(priorMatches).substitutions)?.from
+          if variable? and doesAQuantifierBind(variable.name, line.sentence)
+            newMatches = _.clone priorMatches
+            newMatches[nameThatMustBeNewClone.name] = variable
+            return newMatches
+          return priorMatches
         theNameTxt = nameThatMustBeNewClone.name
         # msgs.push "#{name} (i.e. #{theNameTxt} in this case) must be a new name"
         # console.log "checking #{theNameTxt} is new from line #{line.number}"
@@ -439,6 +450,8 @@ matches = (sentence) ->
         nameClone = nameClone.applyMatches(priorMatches).applySubstitutions()
         return priorMatches if nameClone.type in ['term_metavariable', 'term_metavariable_hat']
         aSentenceClone = pattern.clone().applyMatches(priorMatches)
+        # Replacing a variable with itself leaves nothing behind: `F(x)` in `all x F(x)`.
+        return priorMatches if _.some(aSentenceClone.substitutions, (s) -> s.from?.name is nameClone.name)
         delete aSentenceClone.substitutions
         delete aSentenceClone.box
         return false if doesSentenceContainName(nameClone.name, aSentenceClone)
@@ -536,29 +549,35 @@ exports.replace = (sentence, sub) ->
       return "#{pattern.toString()}[#{sub.from.toString()}-->#{sub.to.toString()}]"
   }
     
+doesAQuantifierBind = (variableName, expression) ->
+  finder = (e) -> if e?.boundVariable?.name is variableName then true else undefined
+  return util.find(expression, finder) is true
+
+# Would replacing free occurrences of the variable `from` in `expression` with the
+# variable `to` put `to` within the scope of a quantifier that binds it?
+isCapturedBySubstitution = (expression, from, to) ->
+  if expression.boundVariable?
+    return false if expression.boundVariable.name is from.name
+    if expression.boundVariable.name is to.name
+      return normalForm.isVariableFree(from.name, expression.left)
+  for part in [expression.left, expression.right] when part?
+    return true if isCapturedBySubstitution(part, from, to)
+  return false
+
 # Return false if not; otherwise return the `newMatches` involved
 # in matching the line to the pattern.
-doesLineMatchPattern = (line, pattern, priorMatches, o={}) ->
+doesLineMatchPattern = (line, pattern, priorMatches) ->
   return false unless line?.type is 'line'
   
   # check that we can do the substitutions
   metaVariableNames = pattern.listMetaVariableNames()
   # console.log "metaVariableNames.inSub.left = #{metaVariableNames.inSub.left} for pattern #{pattern}."
-  unboundNullSubVars = []
   for varName in metaVariableNames.inSub.left
     if not (varName of priorMatches)
-      # In rules like `existential.elim` (`ψ[α-->null]`), a vacuous quantifier may
-      # leave `α` unbound after all other requirements have been matched.
-      if o?.isLast and pattern.substitutions? and _.every(pattern.substitutions, (s) -> s.from?.name isnt varName or s.to is null)
-        unboundNullSubVars.push varName
-      else
-        # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
-        return false
+      # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
+      return false
   
   patternClone = pattern.clone().applyMatches(priorMatches)
-  if unboundNullSubVars.length > 0 and patternClone.substitutions?
-    patternClone.substitutions = (s for s in patternClone.substitutions when not (s.to is null and s.from?.name in unboundNullSubVars))
-    delete patternClone.substitutions if patternClone.substitutions.length is 0
 
   # A forbidden name in a substitution such as `[a-->null]` fails the rule.
   if patternClone.substitutions?
@@ -580,10 +599,25 @@ doesLineMatchPattern = (line, pattern, priorMatches, o={}) ->
   sub = pattern.substitutions?[0]
   if sub?.from.name is 'τ' and sub.to?
     newMatches = aSentence.findMatches fullySubstituted, priorMatches
+    if newMatches is false and sub.to.type is 'term_metavariable_hat'
+      # Teller’s universal introduction needs a hatted name, but the quantified variable
+      # itself will also do: `(all x) F(x)` from `F(x)`.
+      body = patternClone.clone()
+      delete body.substitutions
+      newMatches = aSentence.findMatches body, priorMatches
+      return false unless newMatches
+      newMatches = _.clone newMatches
+      newMatches[sub.to.name] = patternClone.substitutions[0].from
+      return newMatches
     return false unless newMatches
     # A vacuous quantifier need not match any name.
     instance = newMatches[sub.to.name]
-    return false if instance? and instance.type not in ['name', 'name_hat']
+    if instance?.type is 'variable'
+      # Some dialects allow using a free variable where you would expect a name.  But 
+      # it must not be captured: `exists y R(y,y)` is no instance of `all x exists y R(x,y)`.
+      return false if isCapturedBySubstitution(patternClone, patternClone.substitutions[0].from, instance)
+    else
+      return false if instance? and instance.type not in ['name', 'name_hat']
   else
     newMatches = aSentence.findMatches patternClone, priorMatches
   
@@ -619,13 +653,14 @@ doesLineMatchPattern = (line, pattern, priorMatches, o={}) ->
   return newMatches  
 
 # Hatted names (as in Teller’s `a^`) count too, although `.getNames` does not list them.
+# So do free variables, because some dialects allow using these where you would expect a name.
 # Note that param `theName` is a string (eg. 'a' or 'a^'), and that 'a' and 'a^' are distinct.
 doesSentenceContainName = (theName, sentence) ->
   found = false
   sentence.walk (e) ->
     found = true if e?.type in ['name', 'name_hat'] and e.name is theName
     return undefined
-  return found
+  return found or normalForm.isVariableFree(theName, sentence)
 
 # Check whether `theName` occurs anywhere above the `lineOrBlock`
 # ignoring any closed subproofs.
@@ -906,15 +941,14 @@ areAllRequirementsMet = (thingsToCheck) ->
   # console.log "  Start checking all requirements from scratch ..."
   matchedLinesAndBlocks = []
   currentMatches = {}
-  for checkThis, idx in thingsToCheck
+  for checkThis in thingsToCheck
     req = checkThis.req
     candidates = []
     for c in checkThis.linesOrBlocks
       unless c in matchedLinesAndBlocks
         candidates.push(c)
     # candidates = checkThis.linesOrBlocks
-    isLast = idx is thingsToCheck.length - 1
-    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches, {isLast})
+    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches)
     return false if test is false
     {newMatches, matchedLineOrBlock} = test
     currentMatches = newMatches
@@ -922,9 +956,9 @@ areAllRequirementsMet = (thingsToCheck) ->
   return currentMatches
 
 # Returns false or the new matches made in meeting the requirement.
-doAnyCandidatesMeetThisReq = (req, candidates, priorMatches, o) ->
+doAnyCandidatesMeetThisReq = (req, candidates, priorMatches) ->
   for lineOrBlock in candidates
-    test = req.check(lineOrBlock, priorMatches, o)
+    test = req.check(lineOrBlock, priorMatches)
     if test isnt false 
       return {
         newMatches : test

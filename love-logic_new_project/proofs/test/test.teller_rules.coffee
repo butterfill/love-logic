@@ -405,3 +405,6 @@ describe "teller_rules", ->
       3. ---
       4. Fb           // =elim 1, 2
     ''', true)
+  it "allows universal intro on a free variable, unless it is free in a premise", ->
+    testProof("1. (∀x)Fx // premise\n2. Fx // all elim 1\n3. (∀x)Fx // all intro 2", true)
+    testProof("1. Fx // premise\n2. (∀x)Fx // all intro 1", false)

@@ -261,7 +261,9 @@ applySubstitutions = (expression) ->
       whatToReplace =
         from : s.from
         to : s.to
-      e = replace(e, whatToReplace, stopAtBinder:s.from)
+      # `[x-->null]` says that `x` must not occur at all, not even bound by a quantifier.
+      stopAtBinder = if s.to is null then undefined else s.from
+      e = replace(e, whatToReplace, {stopAtBinder})
     return e
     
   e = _.cloneDeep expression

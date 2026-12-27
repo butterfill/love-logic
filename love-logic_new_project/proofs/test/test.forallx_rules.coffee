@@ -277,8 +277,21 @@ describe "forallx_rules", ->
     testProof('1. Fa // premise\n2. ∀xFa // all intro 1', true)
 
   it "requires a single name at every free occurrence of the quantified variable", ->
-    for instance in ['Raa', 'Rax', 'Rab', 'Rxx']
-      testProof("1. ∀xRxx // premise\n2. #{instance} // all elim 1", instance is 'Raa')
+    # (A free variable can be used like a name.)
+    for instance in ['Raa', 'Rxx', 'Ryy', 'Rax', 'Rab', 'Rxy']
+      testProof("1. ∀xRxx // premise\n2. #{instance} // all elim 1", instance in ['Raa', 'Rxx', 'Ryy'])
+
+  it "allows using a free variable like a name", ->
+    testProof("1. ∀xFx // premise\n2. Fy // all elim 1\n3. ∃xFx // exists intro 2", true)
+    testProof("1. ∀xFx // premise\n2. Fx // all elim 1\n3. ∀yFy // all intro 2", true)
+    testProof("1. ∃xFx // premise\n2. | Fx\n3. | ---\n4. | ∃yFy // exists intro 2\n5. ∃yFy // exists elim 1, 2-4", true)
+  it "allows existential elimination when an inner quantifier binds the same variable", ->
+    testProof("1. ∃x∃xFx\n2. A\n3. ---\n4. | ∃xFx\n5. | ---\n6. | A // reit 2\n7. A // exists elim 1, 4-6", true)
+  it "does not allow a free variable where a name would not be allowed", ->
+    testProof("1. Fx // premise\n2. ∀xFx // all intro 1", false)
+    testProof("1. ∀xRxx // premise\n2. Rxx // all elim 1\n3. ∀yRyx // all intro 2", false)
+    testProof("1. ∃xFx // premise\n2. Gy // premise\n3. | Fy\n4. | ---\n5. | ∃x(Fx and Gx) // exists intro 3\n6. ∃xFx // exists elim 1, 3-5", false)
+    testProof("1. ∃xFx // premise\n2. | Fy\n3. | ---\n4. | Fy // reit 2\n5. Fy // exists elim 1, 2-4", false)
 
   it "rejects variable capture in both directions of instantiation", ->
     testProof("1. ∀x∃yRxy // premise\n2. ∃yRyy // all elim 1", false)
@@ -296,7 +309,7 @@ describe "forallx_rules", ->
     finally
       setRulesAndParser()
 
-  it "allows existential elimination with a vacuous quantifier while still rejecting escaping witnesses", ->
+  it "does not allow existential elimination on a quantifier which binds nothing, or with an escaping witness", ->
     try
       for dialect in ['forallx', 'logicbook']
         dialectManager.set(dialect)
@@ -308,7 +321,7 @@ describe "forallx_rules", ->
             ||---
           3 || Fa     R 2
           4 | Fa      ∃E 1, 2-3
-        """, true)
+        """, false)
         testProof("""
           1 | #{q} Fx
             |---
