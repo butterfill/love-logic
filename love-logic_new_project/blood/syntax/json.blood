@@ -1,0 +1,287 @@
+// JSON at the package boundary. Strings are decoded to, and encoded from, UTF-16
+// units so that lone surrogates survive in both directions, which `str` cannot do.
+namespace syntax
+
+pub struct BadRequest {
+    message: str
+}
+
+pub struct Entry {
+    key: str
+    // `.None` is JSON null.
+    value: Option<Vec<u32>>
+}
+
+priv fn push_scalar(mut out: Vec<u32>, c: u32) {
+    if c >= 0x10000 {
+        out.push(0xd800 + ((c - 0x10000) >> 10))
+        out.push(0xdc00 + ((c - 0x10000) & 0x3ff))
+    } else {
+        out.push(c)
+    }
+}
+
+pub fn units_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() { push_scalar(mut out, c) }
+    out
+}
+
+priv fn skip_space(src: [u32], mut at: u64) {
+    while at < src.len() && (src[at] == 32 || src[at] == 10 || src[at] == 13 || src[at] == 9) { at += 1 }
+}
+
+priv fn malformed() -> BadRequest { BadRequest { message: "malformed JSON request" } }
+
+priv fn expect(src: [u32], mut at: u64, c: u32) fails { BadRequest } {
+    if at >= src.len() || src[at] != c { fail malformed() }
+    at += 1
+}
+
+priv fn hex(c: u32) -> u32 fails { BadRequest } {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    fail malformed()
+}
+
+priv fn read_string(src: [u32], mut at: u64) -> Vec<u32> fails { BadRequest } {
+    expect(src, mut at, '"')?
+    let out: Vec<u32> = []
+    while at < src.len() {
+        let c = src[at]
+        at += 1
+        if c == '"' { return out }
+        if c < 32 { fail malformed() }
+        if c != '\\' {
+            out.push(c)
+            continue
+        }
+        if at >= src.len() { fail malformed() }
+        let e = src[at]
+        at += 1
+        if e == '"' || e == '\\' || e == '/' {
+            out.push(e)
+        } else if e == 'b' {
+            out.push(8)
+        } else if e == 'f' {
+            out.push(12)
+        } else if e == 'n' {
+            out.push(10)
+        } else if e == 'r' {
+            out.push(13)
+        } else if e == 't' {
+            out.push(9)
+        } else if e == 'u' {
+            if at + 4 > src.len() { fail malformed() }
+            let unit: u32 = 0
+            for i in 0..4 { unit = unit * 16 + hex(src[at + i])? }
+            at += 4
+            out.push(unit)
+        } else {
+            fail malformed()
+        }
+    }
+    fail malformed()
+}
+
+/// Read a flat object whose values are strings or null.
+pub fn read_request(input: str) -> Vec<Entry> fails { BadRequest } {
+    let src = units_of(input)
+    let at: u64 = 0
+    let out: Vec<Entry> = []
+    skip_space(src, mut at)
+    expect(src, mut at, '{')?
+    skip_space(src, mut at)
+    if at < src.len() && src[at] == '}' {
+        at += 1
+    } else {
+        while true {
+            skip_space(src, mut at)
+            let key = text_of(read_string(src, mut at)?)
+            skip_space(src, mut at)
+            expect(src, mut at, ':')?
+            skip_space(src, mut at)
+            if at < src.len() && src[at] == '"' {
+                let value = read_string(src, mut at)?
+                out.push(Entry { key: move key, value: .Some(move value) })
+            } else if at + 4 <= src.len() && src[at] == 'n' && src[at + 1] == 'u' && src[at + 2] == 'l' && src[at + 3] == 'l' {
+                at += 4
+                out.push(Entry { key: move key, value: .None })
+            } else {
+                fail BadRequest { message: "request field '$key' must be a string" }
+            }
+            skip_space(src, mut at)
+            if at < src.len() && src[at] == ',' {
+                at += 1
+                continue
+            }
+            expect(src, mut at, '}')?
+            break
+        }
+    }
+    skip_space(src, mut at)
+    if at != src.len() { fail malformed() }
+    out
+}
+
+priv fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xc0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xe0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    } else {
+        out.push_byte((0xf0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 63)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    }
+}
+
+/// Write units[from..to] as a JSON string, escaping lone surrogates.
+pub fn write_units(mut out: std.bytes.Bytes, units: [u32], from: u64, to: u64) {
+    let digits = "0123456789abcdef"
+    out.push_byte('"')
+    let i: u64 = from
+    while i < to {
+        let c = units[i]
+        i += 1
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c.to_u8())
+        } else if c >= 0xd800 && c < 0xdc00 && i < to && units[i] >= 0xdc00 && units[i] < 0xe000 {
+            push_utf8(mut out, 0x10000 + ((c - 0xd800) << 10) + (units[i] - 0xdc00))
+            i += 1
+        } else if c == 10 {
+            out.push_str("\\n")
+        } else if c == 13 {
+            out.push_str("\\r")
+        } else if c == 9 {
+            out.push_str("\\t")
+        } else if c == 8 {
+            out.push_str("\\b")
+        } else if c == 12 {
+            out.push_str("\\f")
+        } else if c < 32 || (c >= 0xd800 && c < 0xe000) {
+            out.push_str("\\u")
+            out.push_byte(digits.byte((c >> 12).to_u64()))
+            out.push_byte(digits.byte(((c >> 8) & 15).to_u64()))
+            out.push_byte(digits.byte(((c >> 4) & 15).to_u64()))
+            out.push_byte(digits.byte((c & 15).to_u64()))
+        } else {
+            push_utf8(mut out, c)
+        }
+    }
+    out.push_byte('"')
+}
+
+/// Units as text, for names; lone surrogates become U+FFFD.
+pub fn text_of(units: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < units.len() {
+        let c = units[i]
+        i += 1
+        if c >= 0xd800 && c < 0xdc00 && i < units.len() && units[i] >= 0xdc00 && units[i] < 0xe000 {
+            push_utf8(mut out, 0x10000 + ((c - 0xd800) << 10) + (units[i] - 0xdc00))
+            i += 1
+        } else if c >= 0xd800 && c < 0xe000 {
+            push_utf8(mut out, 0xfffd)
+        } else {
+            push_utf8(mut out, c)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn write_error(units: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"error\":")
+    write_units(mut out, units, 0, units.len())
+    out.push_byte('}')
+    out.to_str() ?? "{\"error\":\"internal: invalid UTF-8\"}"
+}
+
+@derive(Copy)
+priv enum Work {
+    Value { val: Val }
+    Key { index: u64 }
+    Raw { byte: u8 }
+    Substitutions
+    Boxed
+}
+
+priv fn write_loc(mut out: std.bytes.Bytes, loc: Loc) {
+    out.push_str("{\"first_line\":")
+    out.push_u64(loc.first_line)
+    out.push_str(",\"last_line\":")
+    out.push_u64(loc.last_line)
+    out.push_str(",\"first_column\":")
+    out.push_u64(loc.first_column)
+    out.push_str(",\"last_column\":")
+    out.push_u64(loc.last_column)
+    out.push_byte('}')
+}
+
+/// Serialize with an explicit stack, so nesting depth is not limited by the call stack.
+pub fn write_tree(p: Parsed, units: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    let work: Vec<Work> = [.Value(p.root)]
+    while (try work.pop()).ok() is .Some(w) {
+        match w {
+            .Raw(byte) => out.push_byte(byte),
+            .Key(index) => {
+                out.push_byte('"')
+                out.push_str(STRINGS[index])
+                out.push_str("\":")
+            },
+            .Substitutions => out.push_str(",\"substitutions\":"),
+            .Boxed => out.push_str(",\"box\":"),
+            .Value(val) => match val {
+                .Null => out.push_str("null"),
+                .Bool(value) => out.push_str(if value { "true" } else { "false" }),
+                .Literal(index) => {
+                    out.push_byte('"')
+                    out.push_str(STRINGS[index])
+                    out.push_byte('"')
+                },
+                .Text { from, to } => write_units(mut out, units, from, to),
+                .Place(loc) => write_loc(mut out, loc),
+                .List(id) => {
+                    out.push_byte('[')
+                    work.push(.Raw(']'))
+                    // Stored back to front, so pushing in order pops the first element first.
+                    for i in 0..p.tree.lists[id].len() {
+                        if i > 0 { work.push(.Raw(',')) }
+                        work.push(.Value(p.tree.lists[id][i]))
+                    }
+                },
+                .Node(id) => {
+                    out.push_byte('{')
+                    work.push(.Raw('}'))
+                    if p.tree.objects[id].boxed is .Some(b) {
+                        work.push(.Value(b))
+                        work.push(.Boxed)
+                    }
+                    if p.tree.objects[id].substitutions is .Some(list) {
+                        work.push(.Value(.List(list)))
+                        work.push(.Substitutions)
+                    }
+                    let n = p.tree.objects[id].fields.len()
+                    for i in 0..n {
+                        let f = p.tree.objects[id].fields[n - 1 - i]
+                        work.push(.Value(f.val))
+                        work.push(.Key(f.key))
+                        if i + 1 < n { work.push(.Raw(',')) }
+                    }
+                },
+            },
+        }
+    }
+    out.to_str() ?? "{\"error\":\"internal: invalid UTF-8\"}"
+}

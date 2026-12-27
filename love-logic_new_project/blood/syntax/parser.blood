@@ -1,0 +1,332 @@
+// A Blood port of the Jison runtime: lexer, LR driver, semantic actions, errors.
+//
+// Text is held as UTF-16 code units, because Jison's columns and its error
+// excerpts count JavaScript string units.
+namespace syntax
+
+@derive(Copy)
+pub struct Loc {
+    first_line: u64
+    last_line: u64
+    first_column: u64
+    last_column: u64
+}
+
+/// A semantic value. `Text` is a span of the input, `Node` and `List` are arena indexes.
+@derive(Copy)
+pub enum Val {
+    Null
+    Bool { value: bool }
+    Literal { index: u64 }
+    Text { from: u64, to: u64 }
+    Place { loc: Loc }
+    Node { id: u64 }
+    List { id: u64 }
+}
+
+@derive(Copy)
+pub struct Field {
+    key: u64
+    val: Val
+}
+
+pub struct Object {
+    fields: Vec<Field>
+    // List ids, set after construction as the JavaScript actions do.
+    substitutions: Option<u64>
+    boxed: Option<Val>
+}
+
+/// Lists are stored back to front, because the grammars build them right to left.
+pub struct Tree {
+    objects: Vec<Object>
+    lists: Vec<Vec<Val>>
+}
+
+pub struct ParseError {
+    message: Vec<u32>
+}
+
+pub struct Parsed {
+    tree: Tree
+    root: Val
+}
+
+@derive(Copy)
+priv struct Lexer {
+    // Current match is units[from..to]; to is also the read position.
+    from: u64
+    to: u64
+    line: u64
+    loc: Loc
+}
+
+priv fn in_ranges(data: [u32], at: u64, count: u64, unit: u32) -> bool {
+    for i in 0..count {
+        if unit >= data[at + i * 2] && unit <= data[at + i * 2 + 1] { return true }
+    }
+    false
+}
+
+priv fn is_word(unit: u32) -> bool {
+    (unit >= 48 && unit <= 57) || (unit >= 65 && unit <= 90) || unit == 95 || (unit >= 97 && unit <= 122)
+}
+
+/// Match one encoded alternative (see tools/generate.cjs) at `start`; the end if it matches.
+priv fn match_rule(data: [u32], rule: u64, units: [u32], start: u64) -> Option<u64> {
+    let trail = data[rule + 2]
+    let trail_count = data[rule + 3].to_u64()
+    let at: u64 = rule + 4 + trail_count * 2
+    let items = data[at].to_u64()
+    at += 1
+    let pos: u64 = start
+    for _i in 0..items {
+        let min = data[at]
+        let many = data[at + 1] == 1
+        let count = data[at + 2].to_u64()
+        let seen: u32 = 0
+        while pos < units.len() && (many || seen == 0) && in_ranges(data, at + 3, count, units[pos]) {
+            pos += 1
+            seen = 1
+        }
+        if seen < min { return .None }
+        at += 3 + count * 2
+    }
+    let ok = if trail == 1 {
+        let before = pos > 0 && is_word(units[pos - 1])
+        let after = pos < units.len() && is_word(units[pos])
+        before != after
+    } else if trail == 2 {
+        pos < units.len() && in_ranges(data, rule + 4, trail_count, units[pos])
+    } else if trail == 3 {
+        pos == units.len()
+    } else {
+        true
+    }
+    if ok { .Some(pos) } else { .None }
+}
+
+/// Jison's `test_match` position bookkeeping for the match units[from..to].
+priv fn advance(mut lx: Lexer, units: [u32], to: u64) {
+    let from = lx.to
+    let breaks: u64 = 0
+    let column: u64 = 0
+    let counting = false
+    let i: u64 = from
+    while i < to {
+        let u = units[i]
+        if u == 10 || u == 13 {
+            if u == 13 && i + 1 < to && units[i + 1] == 10 { i += 1 }
+            breaks += 1
+            column = 0
+            counting = true
+        } else if u == 0x2028 || u == 0x2029 {
+            // `.` in Jison's line regex stops here, and so does the column.
+            counting = false
+        } else if counting {
+            column += 1
+        }
+        i += 1
+    }
+    lx.line += breaks
+    lx.loc = Loc {
+        first_line: lx.loc.last_line
+        last_line: lx.line + 1
+        first_column: lx.loc.last_column
+        last_column: if breaks > 0 { column } else { lx.loc.last_column + (to - from) }
+    }
+    lx.from = from
+    lx.to = to
+}
+
+/// The next token that is not skipped. The first matching rule wins, not the longest.
+priv fn next_token(g: Grammar, units: [u32], mut lx: Lexer) -> u64 {
+    while true {
+        let rule: u64 = 0
+        let token: u64 = 0
+        while rule < g.lexer.len() {
+            if match_rule(g.lexer, rule, units, lx.to) is .Some(end) {
+                token = g.lexer[rule + 1].to_u64()
+                advance(mut lx, units, end)
+                break
+            }
+            rule += g.lexer[rule].to_u64()
+        }
+        if token != 0 { return token }
+    }
+    0
+}
+
+priv fn push_ascii(mut out: Vec<u32>, s: str) {
+    for c in s.chars() {
+        let unit: u32 = c
+        out.push(unit)
+    }
+}
+
+/// Jison's "Parse error on line .." message, including `showPosition()`.
+priv fn describe(g: Grammar, units: [u32], lx: Lexer, line: u64, state: u64, token: u64) -> Vec<u32> {
+    let out: Vec<u32> = []
+    push_ascii(mut out, "Parse error on line ${line + 1}:\n")
+    let dashes: u64 = 0
+    let past: u64 = 0
+    if lx.from > 20 {
+        push_ascii(mut out, "...")
+        dashes = 3
+        past = lx.from - 20
+    }
+    for i in past..lx.from {
+        if units[i] != 10 {
+            out.push(units[i])
+            dashes += 1
+        }
+    }
+    let end = std.num.min(lx.from + 20, units.len())
+    for i in lx.from..end {
+        if units[i] != 10 { out.push(units[i]) }
+    }
+    if lx.to - lx.from > 20 { push_ascii(mut out, "...") }
+    out.push(10)
+    for _i in 0..dashes { out.push('-') }
+    push_ascii(mut out, "^\nExpecting ")
+    let first = true
+    for s in 3..g.width {
+        if g.table[state * g.width + s] != 0 && !g.names[s].is_empty() {
+            if !first { push_ascii(mut out, ", ") }
+            first = false
+            push_ascii(mut out, "'${g.names[s]}'")
+        }
+    }
+    push_ascii(mut out, ", got '${g.names[token]}'")
+    out
+}
+
+priv fn add_list(mut tree: Tree, move items: Vec<Val>) -> Val {
+    let id = tree.lists.len()
+    tree.lists.push(move items)
+    .List(id)
+}
+
+/// Build the object an action describes; `top` is the index of `$0`.
+priv fn build(g: Grammar, mut tree: Tree, vals: Vec<Val>, locs: Vec<Loc>, top: u64, code: u64) -> Val {
+    let fields: Vec<Field> = []
+    for i in 0..g.actions[code + 1].to_u64() {
+        let at = code + 2 + i * 4
+        let kind = g.actions[at + 1]
+        let a = g.actions[at + 2].to_u64()
+        let b = g.actions[at + 3].to_u64()
+        let val: Val = if kind == 0 {
+            .Null
+        } else if kind == 1 {
+            .Bool(true)
+        } else if kind == 2 {
+            .Bool(false)
+        } else if kind == 3 {
+            .Literal(a)
+        } else if kind == 4 {
+            vals[top - a]
+        } else if kind == 5 {
+            .Place(locs[top - a])
+        } else {
+            let pair: Vec<Val> = []
+            pair.push(vals[top - b])
+            pair.push(vals[top - a])
+            add_list(mut tree, move pair)
+        }
+        fields.push(Field { key: g.actions[at].to_u64(), val: val })
+    }
+    let id = tree.objects.len()
+    tree.objects.push(Object { fields: move fields, substitutions: .None, boxed: .None })
+    .Node(id)
+}
+
+/// `e.substitutions = (e.substitutions || []).concat(list)`
+priv fn substitute(mut tree: Tree, e: Val, list: Val) {
+    let .Node(node) = e else { return }
+    let .List(added) = list else { return }
+    if tree.objects[node].substitutions is .Some(old) {
+        let joined: Vec<Val> = tree.lists[added].clone()
+        for v in tree.lists[old] { joined.push(v) }
+        tree.lists[old] = move joined
+    } else {
+        tree.objects[node].substitutions = .Some(added)
+    }
+}
+
+/// The LR driver.
+pub fn parse_units(g: Grammar, units: [u32]) -> Parsed fails { ParseError } {
+    let start = Loc { first_line: 1, last_line: 1, first_column: 0, last_column: 0 }
+    let lx = Lexer { from: 0, to: 0, line: 0, loc: start }
+    let tree = Tree { objects: [], lists: [] }
+    let states: Vec<u64> = [0]
+    let vals: Vec<Val> = [.Null]
+    let locs: Vec<Loc> = [start]
+    // 0 means that no lookahead has been read.
+    let token: u64 = 0
+    // The line of the last shifted token, which is what Jison reports.
+    let line: u64 = 0
+    while true {
+        let state = states[states.len() - 1]
+        let act: u64 = g.defaults[state].to_u64()
+        if act != 0 {
+            act += 2000
+        } else {
+            if token == 0 { token = next_token(g, units, mut lx) }
+            if token < g.width { act = g.table[state * g.width + token].to_u64() }
+        }
+        if act < 1000 || act >= 3000 {
+            fail ParseError { message: describe(g, units, lx, line, state, token) }
+        }
+        if act < 2000 {
+            states.push(act - 1000)
+            vals.push(.Text { from: lx.from, to: lx.to })
+            locs.push(lx.loc)
+            line = lx.line
+            token = 0
+            continue
+        }
+        let rule = act - 2000
+        let len = g.lens[rule].to_u64()
+        let top = vals.len() - 1
+        let code = g.starts[rule].to_u64()
+        let op = g.actions[code]
+        if op == 1 { return Parsed { tree: move tree, root: vals[top - 1] } }
+        if op == 2 {
+            if vals[top - 1] is .Node(id) { tree.objects[id].boxed = .Some(vals[top - 2]) }
+            return Parsed { tree: move tree, root: vals[top - 1] }
+        }
+        let made: Val = .Null
+        if op == 3 {
+            made = vals[top - g.actions[code + 1].to_u64()]
+        } else if op == 4 {
+            let one: Vec<Val> = [vals[top]]
+            made = add_list(mut tree, move one)
+        } else if op == 5 {
+            made = vals[top]
+            if made is .List(id) { tree.lists[id].push(vals[top - g.actions[code + 1].to_u64()]) }
+        } else if op == 6 {
+            made = vals[top - 3]
+            substitute(mut tree, made, vals[top - 1])
+        } else {
+            made = build(g, mut tree, vals, locs, top, code)
+        }
+        // No production is empty, so there is always a first and a last location.
+        let first = locs[top + 1 - len]
+        let last = locs[top]
+        let span = Loc {
+            first_line: first.first_line
+            last_line: last.last_line
+            first_column: first.first_column
+            last_column: last.last_column
+        }
+        let keep = top + 1 - len
+        states.truncate(keep)
+        vals.truncate(keep)
+        locs.truncate(keep)
+        let back = states[states.len() - 1]
+        states.push(g.table[back * g.width + g.lhs[rule].to_u64()].to_u64())
+        vals.push(made)
+        locs.push(span)
+    }
+    fail ParseError { message: [] }
+}

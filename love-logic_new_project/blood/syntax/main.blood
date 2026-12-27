@@ -1,0 +1,55 @@
+// Entry point of the package: one JSON request in, one JSON response out.
+//
+//   {"method":"parse","text":"A and B","dialect":"awFOL"}
+//
+// answers with the raw AST that parser/<dialect>.js returns, or {"error":"message"}.
+namespace syntax
+
+/// Accepts parser file names, plus the names used by dialect_manager.
+priv fn canonical(name: str) -> str {
+    match name {
+        "lpl" => "awFOL",
+        "copi" => "copiFOL",
+        "forallx" => "forallxFOL",
+        "logicbook" => "logicbookFOL",
+        "teller" => "tellerFOL",
+        _ => name.clone(),
+    }
+}
+
+priv fn failure(message: str) -> str { write_error(units_of(message)) }
+
+/// Parse `text` in `dialect`; the raw AST as JSON.
+pub fn parse(text: [u32], dialect: str) -> str {
+    let .Some(g) = grammar(canonical(dialect)) else { return failure("unknown parser $dialect") }
+    try {
+        let parsed = parse_units(g, text)?
+        write_tree(parsed, text)
+    } catch {
+        ParseError { message } => write_error(message),
+    }
+}
+
+priv fn handle(input: str) -> str fails { BadRequest } {
+    let method = ""
+    let dialect = "awFOL"
+    let text: Option<Vec<u32>> = .None
+    for e in read_request(input)? {
+        if e.value is .Some(v) {
+            if e.key == "method" {
+                method = text_of(v)
+            } else if e.key == "dialect" {
+                dialect = text_of(v)
+            } else if e.key == "text" {
+                text = .Some(v.clone())
+            }
+        }
+    }
+    if method != "parse" { fail BadRequest { message: "unknown method '$method'" } }
+    let .Some(units) = text else { fail BadRequest { message: "parse needs a string 'text'" } }
+    parse(units, dialect)
+}
+
+pub fn dispatch(input: str) -> str {
+    handle(input) catch { BadRequest { message } => failure(message) }
+}

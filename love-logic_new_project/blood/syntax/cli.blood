@@ -1,0 +1,17 @@
+// Development harness: one JSON request per input line, one JSON response per line.
+// tools/compare.cjs uses it to run the Blood parser against the original parsers.
+namespace syntax.cli
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        let out = std.bytes.Bytes.new()
+        for line in input.split("\n") {
+            if !line.is_empty() {
+                out.push_str(syntax.dispatch(line))
+                out.push_byte('\n')
+            }
+        }
+        std.sys.Stdio.write_out(out)?
+    }
+}

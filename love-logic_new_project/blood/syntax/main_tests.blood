@@ -1,0 +1,28 @@
+namespace syntax
+
+test "the dialect defaults to awFOL" {
+    let named = dispatch(r#"{"method":"parse","text":"Fish(a)","dialect":"awFOL"}"#)
+    assert named.starts_with(r#"{"type":"predicate","name":"Fish""#)
+    assert dispatch(r#"{"method":"parse","text":"Fish(a)"}"#) == named
+}
+
+test "dialect_manager names are aliases" {
+    let named = dispatch(r#"{"method":"parse","text":"Fxy","dialect":"tellerFOL"}"#)
+    assert named.starts_with(r#"{"type":"predicate""#)
+    assert dispatch(r#"{"method":"parse","text":"Fxy","dialect":"teller"}"#) == named
+}
+
+test "bad requests are errors" {
+    assert dispatch("") == r#"{"error":"malformed JSON request"}"#
+    assert dispatch("{} x") == r#"{"error":"malformed JSON request"}"#
+    assert dispatch("{}") == r#"{"error":"unknown method ''"}"#
+    assert dispatch(r#"{"method":"nope"}"#) == r#"{"error":"unknown method 'nope'"}"#
+    assert dispatch(r#"{"method":"parse"}"#) == r#"{"error":"parse needs a string 'text'"}"#
+    assert dispatch(r#"{"method":"parse","text":1}"#) == r#"{"error":"request field 'text' must be a string"}"#
+    assert dispatch(r#"{"method":"parse","text":"A","dialect":"x"}"#) == r#"{"error":"unknown parser x"}"#
+}
+
+test "JSON escapes in the request are decoded" {
+    let plain = dispatch(r#"{"method":"parse","text":"A ∧ B"}"#)
+    assert dispatch(r#" { "text" : "\u0041 \u2227 B" , "method" : "parse" } "#) == plain
+}
