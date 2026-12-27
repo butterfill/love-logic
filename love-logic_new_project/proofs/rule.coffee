@@ -22,6 +22,7 @@ _ = require 'lodash'
 
 util = require '../util'
 substitute = require '../substitute'
+normalForm = require '../normal_form'
 fol = require '../fol'
 
 
@@ -103,6 +104,7 @@ tickIf = {}
 exports.tickIf = tickIf
 # NB: only works with tree proofs (because uses `.verifyTree`)
 tickIf.someRuleAppliedInEveryBranch = ( ruleSet ) ->
+  ruleSet = [ruleSet] unless _.isArray(ruleSet)
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
     return (linesInBlock) ->
@@ -128,8 +130,9 @@ tickIf.someRuleAppliedInEveryBranch = ( ruleSet ) ->
   }
 
 # NB: only works with tree proofs (because uses `.verifyTree`)
-_allRulesUsedInThisBlock = (candidateLines, block, ruleSet) ->
 tickIf.allRulesAppliedInEveryBranch = ( ruleSet ) ->
+  # (Without this, a rule on its own would count as an empty set, so require nothing.)
+  ruleSet = [ruleSet] unless _.isArray(ruleSet)
   
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
@@ -175,72 +178,37 @@ tickIf.ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant = ( rule ) ->
     throw new Error "ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant contract broken, #{newMetaVariableNames}"
   theMetaVariableName = newMetaVariableNames[0]
   
-  makeFnToFindNameWhichIsUsedInApplyingTheRule = (fromLine) ->
-    fromMatches = fromLine.sentence.findMatches(fromPattern)
-    # console.log "fromMatches"
-    # console.log fromMatches
-    return (toLine) ->
-      # toMatches = toLine.sentence.findMatches(toPattern, fromMatches)
-      toMatches = doesLineMatchPattern(toLine, toPattern, fromMatches)
-      # console.log toPattern.toString()
-      # console.log toLine.sentence.toString()
-      # console.log theMetaVariableName
-      # console.log toMatches
-      return toMatches[theMetaVariableName].name
-  
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
-    return (linesInBlock) ->
-      # What constants are mentioned in `linesInBlock` other
-      # than in lines which cite `line`??
+    return (lines) ->
       namesUsed = []
-      for l in linesInBlock
-        unless l in candidateLines
-          if l.sentence?
-            for n in l.sentence.getNames()
-              namesUsed.push(n) unless n in namesUsed
-      # What constants is the rule applied to?
-      console.log "namesUsed #{namesUsed.join(', ')}"
-      namesToWhichTheRuleIsApplied = []
-      findNameWhichIsUsedInApplyingTheRule = makeFnToFindNameWhichIsUsedInApplyingTheRule(line)
-      for l in linesInBlock
-        if l in candidateLines
-          namesToWhichTheRuleIsApplied.push( findNameWhichIsUsedInApplyingTheRule(l) )
-      namesYouShouldHaveAppliedTheRuleToButDidnt = _.difference(namesUsed, namesToWhichTheRuleIsApplied)
-      unless namesYouShouldHaveAppliedTheRuleToButDidnt.length is 0
-        return {success:false, errorMessage: "this rule was not applied to constants occurring in the branch (#{namesYouShouldHaveAppliedTheRuleToButDidnt.join(', ')})"}
-      namesYouAppliedTheRuleToThatDontOtherwiseAppearInTheBranch = _.difference(namesToWhichTheRuleIsApplied, namesUsed)
-      unless namesToWhichTheRuleIsApplied.length > 0 
-        return {success:false, errorMessage: "this rule was not applied to at least one constant in the branch"}
-      return {success:true}
-      
+      instantiated = []
+      for item in lines when item.sentence?
+        namesUsed.push(item.sentence.getNames()...)
+        continue unless item in candidateLines
+        item.verifyTree() unless item.rulesChecked?
+        for checked in item.rulesChecked ? [] when checked.rule is rule
+          name = checked.matches[theMetaVariableName]
+          # A vacuous universal has just one instance for the whole branch.
+          return true unless name?
+          instantiated.push(name.name)
+      return instantiated.length > 0 and _.difference(namesUsed, instantiated).length is 0
+
   return {
     checkIsDecomposedInEveryNonClosedBranch : (line) ->
       requirement = getRequirement(line)
-      proof = line.parent
-      leaves = proof.getLeaves()
-      for leaf in leaves
-        linesAbove = leaf.findAllAbove( (item) -> item.type is 'line' )
-        {success, errorMessage} = requirement(linesAbove)
-        return false unless success
+      for leaf in line.parent.getLeaves() when leaf?.type isnt 'close_branch'
+        return false unless leaf?
+        lines = leaf.findAllAbove( (item) -> item.type is 'line' )
+        lines.push(leaf) if leaf.type is 'line'
+        return false unless requirement(lines)
       return true
     checkIsDecomposedInTheseLines : (line, lines) ->
-      requirement = getRequirement(line)
-      {success, errorMessage} = requirement(lines)
-      # This involves marking a partially decomposed line incorrect;
-      # we should probably not do that since it’s not the line but the claim
-      # that the branch is open which is at fault!
-      unless success
-        console.log success
-        console.log errorMessage
-      #   line.status.addMessage errorMessage
-      #   line.status.verified = false
-      return success
+      return getRequirement(line)(lines)
   }
-      
 
-# All ways of describing a `rule` do and *MUST* use this class 
-# (see `rule.premise` below for how to use this class).
+
+# All ways of describing a rule use this class.
 class _From
   constructor: (requirement) ->
     requirement = convertTextToRequirementIfNecessary(requirement)
@@ -303,16 +271,21 @@ to = (requirement) ->
 exports.to = to
 
 
+# The nearest item before `line` in the same block that has a sentence, if any.
+# (The item immediately above may be a divider or blank.)
+getPreviousLineWithSentence = (line) ->
+  previousLine = line.prev
+  while previousLine? and not previousLine.sentence?
+    previousLine = previousLine.prev
+  return previousLine
+
 # A `.where` check function
 exports.previousLineMatches = (pattern) ->
   if _.isString(pattern)
     pattern = fol.parse(pattern)
   return check:(line, priorMatches, rule)->
-    previousLine = line.prev
-    # The line immediately above may be a divider or blank:
-    while not previousLine.sentence? and previousLine.prev?
-      previousLine = previousLine.prev
-    return false unless previousLine?.sentence?
+    previousLine = getPreviousLineWithSentence(line)
+    return false unless previousLine?
     # console.log previousLine.sentence.toString()
     # console.log pattern.toString()
     # console.log "#{_matchesToString(priorMatches)}"
@@ -321,20 +294,22 @@ exports.previousLineMatches = (pattern) ->
 
 exports.previousLineCitesSameLines = () ->
   return check:(line, priorMatches, rule)->
-    previousLine = line.prev
-    # The line immediately above may be a divider or blank:
-    while not previousLine.sentence? and previousLine.prev?
-      previousLine = previousLine.prev
+    previousLine = getPreviousLineWithSentence(line)
+    return false unless previousLine?
     # They must cite the same number of lines:
     return false unless line.getCitedLines().length is previousLine.getCitedLines().length
     # They must cite the same lines:
     linesCitedByBoth = _.intersection( line.getCitedLines(), previousLine.getCitedLines() )
-    return linesCitedByBoth.length is line.getCitedLines().length
+    return false unless linesCitedByBoth.length is line.getCitedLines().length
+    return priorMatches
 
 # A `.where` check function.
 # Use like `rule.from('exists τ φ').to( rule.matches('φ[τ-->α]').and.branches() ).where( rule.ruleIsAppliedToEveryExistingConstantAndANewConstant('α') )`
 exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) ->
   return check:(line, priorMatches, rule)->
+    unless priorMatches[termMetaVarName]?
+      line.status.addMessage("there is no name to branch on here. Use existential D without branching.")
+      return false
     # Have all siblings been checked already?
     # The test passes if not.
     sisterBranches = line.parent.parent.getChildren()
@@ -342,7 +317,7 @@ exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) 
     for sib in siblings
       # ignore this line:
       continue if sib is line
-      return priorMatches unless sib.rulesChecked?.length > 0
+      return priorMatches unless sib?.rulesChecked?.length > 0
       rules = (x.rule for x in sib.rulesChecked)
       return priorMatches unless rule in rules
       
@@ -388,7 +363,7 @@ _matchesToString = (priorMatches) ->
 
 # for trees
 branch = (sentence) ->
-  return matches(sentence).isFirstLineOfASubproof()
+  return matches(sentence).and.branches()
 exports.branch = branch
 
 # Use like rule.from( rule.matches('ψ[τ-->α]').and.isNewName('α') ).to(...
@@ -432,6 +407,16 @@ matches = (sentence) ->
       newNameCheck = (line, priorMatches) ->
         nameThatMustBeNewClone = nameThatMustBeNew.clone()
         nameThatMustBeNewClone = nameThatMustBeNewClone.applyMatches(priorMatches).applySubstitutions()
+        if nameThatMustBeNewClone.type is 'term_metavariable'
+          # The quantifier binds nothing so there is no name.  Existential elimination does not
+          # allow this, except where another quantifier binds the same variable, as in 
+          # `exists x exists x F(x)`.  In that case, count the variable as the name.
+          variable = _.first(pattern.clone().applyMatches(priorMatches).substitutions)?.from
+          if variable? and doesAQuantifierBind(variable.name, line.sentence)
+            newMatches = _.clone priorMatches
+            newMatches[nameThatMustBeNewClone.name] = variable
+            return newMatches
+          return priorMatches
         theNameTxt = nameThatMustBeNewClone.name
         # msgs.push "#{name} (i.e. #{theNameTxt} in this case) must be a new name"
         # console.log "checking #{theNameTxt} is new from line #{line.number}"
@@ -455,18 +440,21 @@ matches = (sentence) ->
     
     # HINT : use this at the point where most substitutions are established
     # (ie. prefer using it in premises to conclusions.)
+    # Passes if `name` has not been matched yet.  (It may never be: e.g. in inferring
+    # `all x F(a)` from `F(a)`, no name is generalised.)  So if a later match could still
+    # settle what `name` is, this check must be repeated: see `subproof`.
     doesNotContainName : (name) ->
       nameThatCantBeHere = _parseNameIfNecessaryAndDecorate(name)
-      # msgs = @additionalRequirementsMsg
       newCheck = (line, priorMatches) ->
         nameClone = nameThatCantBeHere.clone()
         nameClone = nameClone.applyMatches(priorMatches).applySubstitutions()
-        nameTxt = nameClone.name
+        return priorMatches if nameClone.type in ['term_metavariable', 'term_metavariable_hat']
         aSentenceClone = pattern.clone().applyMatches(priorMatches)
-        # msgs.push "#{name} (i.e. #{NameTxt} in this case) must not appear in #{pattern}"
+        # Replacing a variable with itself leaves nothing behind: `F(x)` in `all x F(x)`.
+        return priorMatches if _.some(aSentenceClone.substitutions, (s) -> s.from?.name is nameClone.name)
         delete aSentenceClone.substitutions
         delete aSentenceClone.box
-        return false if (nameTxt in aSentenceClone.getNames())
+        return false if doesSentenceContainName(nameClone.name, aSentenceClone)
         return priorMatches
       checkFunctions.push newCheck
       return @
@@ -537,14 +525,12 @@ exports.replace = (sentence, sub) ->
     patternClone = pattern.clone().applyMatches(priorMatches)
     
     aSentence = line.sentence
+    return false unless aSentence?
     if not patternClone.box? and aSentence.box?
       aSentence = aSentence.clone()
       delete aSentence.box
-    return substitute.isOneASubstitutionInstanceOfTheOther(aSentence, patternClone, sub)
-
-    patternAfterSubs = substitute.doSubRecursive(patternClone, sub)
-    fol._decorate patternAfterSubs
-    return doesLineMatchPattern(line, patternAfterSubs, priorMatches)
+    return false unless substitute.isOneASubstitutionInstanceOfTheOther(aSentence, patternClone, sub)
+    return priorMatches
   checkFunctions = [baseCheck]
   return {
     check : (line, priorMatches) ->
@@ -563,10 +549,25 @@ exports.replace = (sentence, sub) ->
       return "#{pattern.toString()}[#{sub.from.toString()}-->#{sub.to.toString()}]"
   }
     
+doesAQuantifierBind = (variableName, expression) ->
+  finder = (e) -> if e?.boundVariable?.name is variableName then true else undefined
+  return util.find(expression, finder) is true
+
+# Would replacing free occurrences of the variable `from` in `expression` with the
+# variable `to` put `to` within the scope of a quantifier that binds it?
+isCapturedBySubstitution = (expression, from, to) ->
+  if expression.boundVariable?
+    return false if expression.boundVariable.name is from.name
+    if expression.boundVariable.name is to.name
+      return normalForm.isVariableFree(from.name, expression.left)
+  for part in [expression.left, expression.right] when part?
+    return true if isCapturedBySubstitution(part, from, to)
+  return false
+
 # Return false if not; otherwise return the `newMatches` involved
 # in matching the line to the pattern.
 doesLineMatchPattern = (line, pattern, priorMatches) ->
-  return false if line.type isnt 'line'
+  return false unless line?.type is 'line'
   
   # check that we can do the substitutions
   metaVariableNames = pattern.listMetaVariableNames()
@@ -578,16 +579,11 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
   
   patternClone = pattern.clone().applyMatches(priorMatches)
 
-  # Special case: there was a subsutition like `[a-->null]` which
-  # results in `e` being null.  This indicates a requirement has 
-  # not been met.
-  testVerbotenName = patternClone.applySubstitutions()
-  if testVerbotenName is null
-    return false
+  # A forbidden name in a substitution such as `[a-->null]` fails the rule.
+  if patternClone.substitutions?
+    fullySubstituted = patternClone.applySubstitutions()
+    return false if fullySubstituted is null
 
-  # Note: We must NOT apply substitutions before doing `.findMatches`.
-  # (Because `.findMatches` needs to selectively apply substitutions,
-  # whereas `.applySubstitutions` replaces all matches indiscriminately.)
   aSentence = line.sentence
   # We might in principle be citing a blank line or something:
   return false unless aSentence?
@@ -597,7 +593,33 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
     delete aSentence.box
 
   # console.log "#{reqClone.toString({replaceSymbols:true})}"
-  newMatches = aSentence.findMatches patternClone, priorMatches
+  # Quantifier rules instantiate every free occurrence with the same name.
+  # Matching the fully substituted pattern also avoids trying every subset
+  # of occurrences. Identity elimination still permits selective replacement.
+  sub = pattern.substitutions?[0]
+  if sub?.from.name is 'τ' and sub.to?
+    newMatches = aSentence.findMatches fullySubstituted, priorMatches
+    if newMatches is false and sub.to.type is 'term_metavariable_hat'
+      # Teller’s universal introduction needs a hatted name, but the quantified variable
+      # itself will also do: `(all x) F(x)` from `F(x)`.
+      body = patternClone.clone()
+      delete body.substitutions
+      newMatches = aSentence.findMatches body, priorMatches
+      return false unless newMatches
+      newMatches = _.clone newMatches
+      newMatches[sub.to.name] = patternClone.substitutions[0].from
+      return newMatches
+    return false unless newMatches
+    # A vacuous quantifier need not match any name.
+    instance = newMatches[sub.to.name]
+    if instance?.type is 'variable'
+      # Some dialects allow using a free variable where you would expect a name.  But 
+      # it must not be captured: `exists y R(y,y)` is no instance of `all x exists y R(x,y)`.
+      return false if isCapturedBySubstitution(patternClone, patternClone.substitutions[0].from, instance)
+    else
+      return false if instance? and instance.type not in ['name', 'name_hat']
+  else
+    newMatches = aSentence.findMatches patternClone, priorMatches
   
   # console.log "_checkOneLine sentence = #{aLine.sentence.toString()}"
   # console.log "_checkOneLine aReq = #{aReq.toString()}"
@@ -630,6 +652,16 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
 
   return newMatches  
 
+# Hatted names (as in Teller’s `a^`) count too, although `.getNames` does not list them.
+# So do free variables, because some dialects allow using these where you would expect a name.
+# Note that param `theName` is a string (eg. 'a' or 'a^'), and that 'a' and 'a^' are distinct.
+doesSentenceContainName = (theName, sentence) ->
+  found = false
+  sentence.walk (e) ->
+    found = true if e?.type in ['name', 'name_hat'] and e.name is theName
+    return undefined
+  return found or normalForm.isVariableFree(theName, sentence)
+
 # Check whether `theName` occurs anywhere above the `lineOrBlock`
 # ignoring any closed subproofs.
 # Note that param `theName` is a string (eg. 'a'), not a fol name object.
@@ -640,22 +672,22 @@ doesALineAboveContainThisName = (theName, aLine) ->
     return false if lineOrBlock.type isnt 'line'
     # console.log "#{lineOrBlock.number} : #{lineOrBlock.sentence} contains #{theName}? #{(theName in lineOrBlock.sentence.getNames())}"
     return false unless lineOrBlock?.sentence?
-    return true if (theName in lineOrBlock.sentence.getNames())
+    return true if doesSentenceContainName(theName, lineOrBlock.sentence)
     return false
   return aLine.findAbove( test )
 exports.doesALineAboveContainThisName = doesALineAboveContainThisName
 
 doesAPremiseHereOrAboveContainThisName = (theName, aLine) ->
-  if aLine.isPremise()
-    return true if (theName in aLine.sentence.getNames())
+  if aLine.isPremise() and aLine.sentence?
+    return true if doesSentenceContainName(theName, aLine.sentence)
   test = (lineOrBlock) ->
     # Note: we don't care if the name occurs in closed subproofs
     # as long as it doesn't occur in any line above this one:
     return false if lineOrBlock.type isnt 'line'
     # console.log "#{lineOrBlock.number} : #{lineOrBlock.sentence} contains #{theName}? #{(theName in lineOrBlock.sentence.getNames())}"
     # We only care about premises:
-    return false unless lineOrBlock.isPremise()
-    return true if (theName in lineOrBlock.sentence.getNames())
+    return false unless lineOrBlock.sentence? and lineOrBlock.isPremise()
+    return true if doesSentenceContainName(theName, lineOrBlock.sentence)
     return false
   return aLine.findAbove( test ) 
 
@@ -690,8 +722,9 @@ subproof = (premisePattern, conclusionPattern) ->
     currentMatches = testConclusion2
     testPremise2 = premiseReq.check(premiseLine, currentMatches)
     return false if testPremise2 is false
-    newMatches = testPremise2
-    return newMatches
+    # Matching the premise may have settled what a name in the conclusion is, so 
+    # check the conclusion again.  (Otherwise `.doesNotContainName` could be avoided.)
+    return conclusionReq.check(conclusionLine, testPremise2)
     
   checkFunctions = [baseCheck]
   baseToString = () ->
@@ -789,7 +822,9 @@ _whichLinesMatchThisPattern  = (listOfLines, pattern, priorMatches) ->
   result = []
   for line in listOfLines
     sentence = line.sentence
-    test = sentence?.findMatches(pattern, priorMatches)
+    # Ignore any line whose sentence could not be parsed.
+    continue unless sentence?
+    test = sentence.findMatches(pattern, priorMatches)
     if test isnt false
       result.push {line, matches:test}
   return result
@@ -894,20 +929,12 @@ checkCorrectNofLinesAndSubproofsCited = (line, theReqs) ->
   return true if test is true
   
   # From here, we are just creating a message for the proof writer.
-  expectedLinesTxt = numberToWords nofLinesNeeded, 'line'
-  expectedBlocksTxt = numberToWords nofSubproofsNeeded, 'subproof'
-  expectedAndText = \
-    ("and " if expectedLinesTxt and expectedBlocksTxt) \
-    or ("nothing" if not expectedLinesTxt and not expectedBlocksTxt) \
-    or ""
-  actualLinesTxt = numberToWords nofCitedLines, 'line'
-  actualBlocksTxt = numberToWords nofCitedBlocks, 'subproof'
-  actualAndText = \
-    ("and " if actualLinesTxt and actualBlocksTxt) \
-    or ("nothing" if not actualLinesTxt and not actualBlocksTxt) \
-    or ""
-  ruleName = line.getRuleName()
-  line.status.addMessage "you must cite #{expectedLinesTxt} #{expectedAndText}#{expectedBlocksTxt} when using the rule #{ruleName} (you cited #{actualLinesTxt} #{actualAndText}#{actualBlocksTxt}).".replace /\s\s+/g, ' ' 
+  describe = (nofLines, nofBlocks) ->
+    parts = [numberToWords(nofLines, 'line'), numberToWords(nofBlocks, 'subproof')]
+    return _.compact(parts).join(' and ') or 'nothing'
+  needed = describe nofLinesNeeded, nofSubproofsNeeded
+  cited = describe nofCitedLines, nofCitedBlocks
+  line.status.addMessage "you must cite #{needed} when using the rule #{line.getRuleName()} (you cited #{cited})."
   return false
 
 areAllRequirementsMet = (thingsToCheck) ->
@@ -1030,7 +1057,8 @@ openBranch = (theRules) ->
         return false
       
       # Check that everything above can be ticked:
-      linesAbove = line.findAllAbove( (item) -> item.type is 'line' )
+      # (Ignore lines whose sentences could not be parsed: they are marked incorrect anyway.)
+      linesAbove = line.findAllAbove( (item) -> item.type is 'line' and item.sentence? )
       for aLineAbove in linesAbove
         tickChecker = theRules.getTickChecker(aLineAbove.sentence)
         unless tickChecker.checkIsDecomposedInTheseLines(aLineAbove, linesAbove)
@@ -1047,6 +1075,8 @@ openBranch = (theRules) ->
         identityLineNames = identityLine.sentence.getNames()
         leftName = identityLineNames[0]
         rightName = identityLineNames[1]
+        # There is nothing to substitute unless both terms are names.
+        continue unless leftName? and rightName?
         targetsForThisIdentity = { left:[], right:[] }
         for t in targetsForIdentityLines
           continue if t is identityLine
@@ -1077,11 +1107,11 @@ openBranch = (theRules) ->
           return true
         leftTargetSentences = (t.sentence for t in targetsForThisIdentity.left)
         unless allSubstitutionInstancesDoAppearAbove(leftTargetSentences, substitutionsLeft)
-          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number} ."
+          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
           return false
         rightTargetSentences = (t.sentence for t in targetsForThisIdentity.right)
         unless allSubstitutionInstancesDoAppearAbove(rightTargetSentences, substitutionsRight)
-          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number} ."
+          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
           return false
         
       return priorMatches
@@ -1101,7 +1131,8 @@ parseAndDecorateIfNecessary = (sentence) ->
 
 _parseNameIfNecessaryAndDecorate = (name) ->
   return name unless _.isString(name)
-  sentence = parseAndDecorateIfNecessary("F(#{name})")
+  # (Use identity because not every dialect’s parser allows brackets in `F(a)`.)
+  sentence = parseAndDecorateIfNecessary("#{name}=#{name}")
   return sentence.termlist[0]
   
 

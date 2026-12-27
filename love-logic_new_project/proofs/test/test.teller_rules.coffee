@@ -363,3 +363,48 @@ describe "teller_rules", ->
       | not (all x)  Fx      exists not 1
     '''
     testProof(text, true)
+
+  it "requires universal intro to replace every occurrence of the hatted name", ->
+    testProof('''
+      1. (∀x)Rxx      // premise
+      2. Ra^a^        // all elim 1
+      3. (∀x)Rxx      // all intro 2
+    ''', true)
+    testProof('''
+      1. (∀x)Rxx      // premise
+      2. Ra^a^        // all elim 1
+      3. (∀x)Rxa^     // all intro 2
+    ''', false)
+  it "does not allow universal intro on a hatted name in a premise or assumption", ->
+    testProof('''
+      1. Fa^          // premise
+      2. (∀x)Fx       // all intro 1
+    ''', false)
+    testProof('''
+      1. A            // premise
+      2. ---
+      3. | Fa^
+      4. | ---
+      5. | (∀x)Fx     // all intro 3
+      6. Fa^ ⊃ (∀x)Fx // arrow intro 3-5
+    ''', false)
+  it "allows universal intro after the assumption about the hatted name is discharged", ->
+    testProof('''
+      1. (∀x)Fx         // premise
+      2. ---
+      3. | Ga^
+      4. | ---
+      5. | Fa^          // all elim 1
+      6. Ga^ ⊃ Fa^      // arrow intro 3-5
+      7. (∀x)(Gx ⊃ Fx)  // all intro 6
+    ''', true)
+  it "verifies identity elimination with hatted names", ->
+    testProof('''
+      1. a^=b         // premise
+      2. Fa^          // premise
+      3. ---
+      4. Fb           // =elim 1, 2
+    ''', true)
+  it "allows universal intro on a free variable, unless it is free in a premise", ->
+    testProof("1. (∀x)Fx // premise\n2. Fx // all elim 1\n3. (∀x)Fx // all intro 2", true)
+    testProof("1. Fx // premise\n2. (∀x)Fx // all intro 1", false)

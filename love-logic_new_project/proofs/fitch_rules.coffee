@@ -60,6 +60,8 @@ rules =
     intro : rule.from('φ[τ-->α]').to('exists τ φ')
 
   universal :
+    # (`.isName` means you can’t use this rule on a quantifier which binds nothing,
+    # e.g. to get `F(a)` from `all x F(a)`.)
     elim : rule.from('all τ φ').to( rule.matches('φ[τ-->α]').and.isName('α') )
     intro : 
       # This is the standard rule (not really `left`):

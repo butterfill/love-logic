@@ -89,7 +89,7 @@ describe 'awFOL', ->
       expect( util.areIdenticalExpressions(result.right,expectedRight) ).to.be.true
       
     it '"A arrow B arrow C" should throw', ->
-      expect( -> fol.parse "A arrow B arrow C").to.throw
+      expect( -> fol.parse "A arrow B arrow C").to.throw()
             
     it 'should parse "A arrow B and C" so that arrow has widest scope', ->
       res = fol.parse("A arrow B and C")
@@ -314,9 +314,9 @@ describe 'awFOL', ->
       
   describe "parse (don't interfere with assumptions needed elsewhere)", ->
     it "should not recognise xx1 as a variable in predicates", ->
-      expect(-> fol.parse "F(xx1)").to.throw
+      expect(-> fol.parse "F(xx1)").to.throw()
     it "should not recognise xx1 as a variable in quantifier expressions", ->
-      expect(-> fol.parse "all(xx1) P").to.throw
+      expect(-> fol.parse "all(xx1) P").to.throw()
     
   describe "boxes at the start of expressions", ->
     it "recognises boxes", ->

@@ -169,21 +169,6 @@ parse = (proofText, o) ->
   
   proof = block
   
-  # Only call this after verifying the proof
-  proof.listErrorMessages = () ->
-    errorMessages = []
-    walker = 
-      visit : (item) ->
-        return undefined unless item?.type in ['line', 'blank_line', 'close_branch', 'open_branch']
-        if item.status.verified is false
-          lineName = item.number
-          errorMsg = item.status.getMessage()
-          if errorMsg? and errorMsg isnt ''
-            errorMessages.push "#{lineName}: #{errorMsg}"
-        return undefined # Keep walking
-    proof.walk walker
-    return errorMessages.join('\n')
-  
   walker = visit:(item)->
     _decorate(item) if item.type is 'block'
     return undefined # keep walking

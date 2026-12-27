@@ -55,7 +55,18 @@ describe "`fol`", ->
       expect(e.toString()).to.equal('[a]')
         
       
-    it "adds `.applySubstitutions`"
+    it "adds `.applySubstitutions`", ->
+      e = fol.parse 'F(a)[a-->b]'
+      result = e.applySubstitutions()
+      expect(result.toString()).to.equal('F(b)')
+      # The result has methods too:
+      expect(result.getNames()).to.deep.equal(['b'])
+    it "adds methods to the parts of an expression which are about that part", ->
+      e = fol.parse 'all x F(x)'
+      expect(e.getFreeVariableNames()).to.deep.equal([])
+      expect(e.left.getFreeVariableNames()).to.deep.equal(['x'])
+      e = fol.parse '(A arrow B) and C'
+      expect(e.left.convertToPNFsimplifyAndSort().isIdenticalTo(fol.parse('not A or B'))).to.be.true
     
     it "provides a method `getNames`", ->
       e = fol.parse "F(a) and b=c"

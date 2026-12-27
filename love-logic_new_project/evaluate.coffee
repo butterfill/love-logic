@@ -1,6 +1,5 @@
 _ = require 'lodash'
 dialectManager = require('./dialect_manager/dialectManager')
-parser = dialectManager.getCurrentParser()
 
     
 # evaluates `sentenceText` (a sentence of FOL)
@@ -16,11 +15,12 @@ evaluate = (sentenceText, world) ->
 # the values assigned to variables (for evaluating quantifiers).
 Evaluator = (sentenceText, @world) ->
   if _.isString(sentenceText)
-    @sentence = parser.parse(sentenceText)
+    @sentence = dialectManager.getCurrentParser().parse(sentenceText)
   else
     @sentence = sentenceText    
   # `varStack` is used in interpreting quantifier expressions.
-  # it is a map from variable names to 
+  # it is a map from variable names to lists of the objects assigned to them, innermost
+  # quantifier last.  (The list is empty when no quantifier currently binds the variable.)
   @varStack = {}
   # @logSentence()
   return @
@@ -53,29 +53,25 @@ Evaluator::evaluate = (sentence) ->
     return (not @evaluate(sentence.left)) or @evaluate(sentence.right)
   
   if sentence.type is 'double_arrow'
-    return (@evaluate(sentence.left) is @evaluate(sentence.right))
+    return @evaluate(sentence.left) is @evaluate(sentence.right)
   
   if sentence.type is 'sentence_letter'
-    return @world[sentence.letter]
+    # A missing letter is false, including when returned directly by and/or.
+    return Boolean(@world[sentence.letter])
   
   if sentence.type is 'predicate' or sentence.type is 'identity'
-    predicate = sentence
-    if predicate.type is 'identity'
-      predicateExtension = ([x,x] for x in @world.domain)
-    else
-      predicateExtension = @world.predicates[predicate.name]
-    valuesOfPredicateTerms = @instantiate_terms(predicate.termlist)
-    # console.log "predicateExtension #{JSON.stringify predicateExtension, null, 4}"
-    # console.log "valuesOfPredicateTerms #{JSON.stringify valuesOfPredicateTerms, null, 4}"
-    # The following test uses lodash's `_.where` function to see whether the valuesOfPredicateTerms
-    # are in the predicateExtension.
-    test = _.where predicateExtension, valuesOfPredicateTerms
-    return test.length>0 
+    values = @instantiate_terms(sentence.termlist)
+    if sentence.type is 'identity'
+      [left, right] = values
+      return _.isEqual(left, right) and _.some(@world.domain, (object) -> _.isEqual(object, left))
+    # `values` must be one of the tuples in the predicate’s extension.  (So a tuple with
+    # too many members doesn’t count: `F(a)` isn’t true because `F` is true of [a,b].)
+    return _.some @world.predicates?[sentence.name], (tuple) -> _.isEqual(tuple, values)
   
   if sentence.type is 'existential_quantifier' or sentence.type is 'universal_quantifier'
     boundVariable = sentence.boundVariable
     variableName = boundVariable.name
-    if not (variableName of @varStack)
+    if not _.has(@varStack, variableName)
       @varStack[variableName] = []
     self = @
     theTest = _.some if sentence.type is 'existential_quantifier' 
@@ -93,12 +89,12 @@ Evaluator::instantiate_terms = (termlist) ->
   res = []
   for term in termlist
     if term.type is 'name'
-      if not (term.name of @world.names)
+      if not (@world.names? and _.has(@world.names, term.name))
         throw new Error "The name #{term.name} is not defined in this world."
       res.push @world.names[term.name]
     else if term.type is 'variable'
       variable = term
-      if not (variable.name of @varStack)
+      unless @varStack[variable.name]?.length > 0
         throw new Error "The variable #{variable.name} is not bound by any quantifier."
       res.push _.last @varStack[variable.name]
     else

@@ -48,8 +48,12 @@ describe 'evaluate.evaluate', ->
     result = evaluate("true ↑ false", {})
     assert.equal result, true
 
-  it 'should evaluate "true ↔ true"', ->
-    res = evaluate("true ↔ true", {})
+  it 'should evaluate "false ↔ true"', ->
+    res = evaluate("false ↔ true", {})
+    assert.equal res, false
+
+  it 'should evaluate "false ↔ false"', ->
+    res = evaluate("false ↔ false", {})
     assert.equal res, true
 
 
@@ -103,8 +107,8 @@ describe 'evaluate.evaluate', ->
     res = evaluate("some(x) F(x)", {domain:[1,2,3], predicates:{F:[[1],[3],[2]]}, names:{a:1, b:2}})
     assert.equal res, true
     
-  it 'should evaluate "all(x) some(y) Loves(y,x)"', ->
-    res = evaluate("all(x) F(x)", {domain:[1,2,3], predicates:{Loves:[[1,2],[2,3]]}, names:{a:1, b:2}})
+  it 'should evaluate "all(x) some(y) Loves(y,x)" (when this is false)', ->
+    res = evaluate("all(x) some(y) Loves(y,x)",{domain:[1,2,3], predicates:{Loves:[[1,2],[2,3]]}, names:{a:1, b:2}})
     expect(res).to.be.false
     
   it 'should evaluate "all(x) all(y) Loves(y,x)" (when this is true)', ->
@@ -174,6 +178,37 @@ describe 'evaluate.evaluate', ->
     res = evaluate("exists x Tall(x)", world)
     expect(res).to.be.true
 
+  it "should throw when a variable occurs after the scope of a quantifier has ended", ->
+    world = {domain:[0], predicates:{F:[[0]], G:[[0]]}}
+    for sentence in ['F(x)', '(exists x F(x)) and G(x)', 'exists x F(x) and G(x)', '(all x F(x)) arrow G(x)']
+      expect((-> evaluate(sentence, world)), sentence).to.throw(/variable x is not bound/)
+  it "should let you use a variable again after an inner quantifier which binds it", ->
+    world = {domain:[0,1], predicates:{G:[[0],[1]], F:[[0]]}}
+    expect(evaluate('exists x ((all x G(x)) and F(x))', world)).to.be.true
 
+  it "should not count longer or shorter tuples as in the extension of a predicate", ->
+    world = {domain:[1,2], names:{a:1, b:2}, predicates:{F:[[1,2]], R:[[1]]}}
+    expect(evaluate('F(a,b)', world)).to.be.true
+    expect(evaluate('F(a)', world)).to.be.false
+    expect(evaluate('R(a)', world)).to.be.true
+    expect(evaluate('R(a,b)', world)).to.be.false
 
+  it "returns a boolean for unlisted sentence letters", ->
+    for sentence in ['B', 'A and B', 'B or B', 'A arrow B']
+      expect(evaluate(sentence, {A:true})).to.equal(false)
 
+  it "should treat a sentence letter which is not in the world as false in `↔`", ->
+    expect(evaluate('A ↔ B', {A:false})).to.be.true
+    expect(evaluate('A ↔ B', {A:true})).to.be.false
+
+  it "uses the active dialect parser when evaluating a string", ->
+    dialectManager = require '../dialect_manager/dialectManager'
+    try
+      dialectManager.set('teller')
+      world = {domain:[1], names:{a:1}, predicates:{F:[[1]]}}
+      expect(evaluate('Fa', world)).to.be.true
+    finally
+      dialectManager.set('lpl')
+
+  it "returns false when predicates is omitted from the world", ->
+    expect(evaluate('F(a)', {domain:[1], names:{a:1}})).to.be.false

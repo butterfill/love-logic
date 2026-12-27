@@ -1193,4 +1193,79 @@ describe "logicbook tree rules", ->
         9 ||| O
       '''
       testProof(text, true)
-      
+
+  describe "regression tests", ->
+    it "does not allow deriving just anything with ~&D", ->
+      testProof('''
+        1 | ~(A & B)   SM
+        2 | C          ~&D 1
+      ''', false)
+      testProof('''
+        1 | ~(A & B)   SM
+          | | ~A       ~&D 1
+
+          | | C        ~&D 1
+      ''', false)
+    it "requires ~∀ and ~∃ to be decomposed before a branch is open", ->
+      for quantifier in ['∀', '∃']
+        testProof("1 | ~(#{quantifier}x)Fx   SM\n2 | O", false)
+      testProof('''
+        1 | ~(∃x)Fx    SM
+        2 | (∀x)~Fx    ~∃D 1
+        3 | ~Fa        ∀D 2
+        4 | O
+      ''', true)
+    it "copes with identities which do not involve two names when opening a branch", ->
+      testProof("1 | x=b   SM\n2 | O", true)
+    it "copes with a line that cites a universal quantifier without instantiating it", ->
+      testProof("1 | (∀x)Fx   SM\n2 | Ga   ∀D 1\n3 | O", false)
+    it "copes with lines which are not sentences", ->
+      for marker in ['O', 'X']
+        testProof("1 | A A   SM\n2 | #{marker}", false)
+      testProof("1 | (∀x)Fx   SM\n2 | A &   ∀D 1\n3 | O", false)
+    it "gives the same messages when a tree is verified twice", ->
+      theProof = proof.parse('''
+        1 | ~(A & B)   SM
+        2 | C          ~&D 1
+        3 | O
+      ''', {treeProof:true})
+      theProof.verifyTree()
+      messages = theProof.listErrorMessages()
+      expect(messages).to.match(/^2: /)
+      theProof.verifyTree()
+      expect(theProof.listErrorMessages()).to.equal(messages)
+
+    it "cannot close a satisfiable tree by splitting two different premises", ->
+      p = proof.parse('''
+        A or B     SM
+        C or D     SM
+        not A      SM
+        not D      SM
+        | A        or D 1
+        | X
+
+        | D        or D 2
+        | X
+      ''', {treeProof:true})
+      for attempt in [1, 2]
+        expect(p.verifyTree()).to.equal(false)
+        expect(p.listErrorMessages()).to.contain('must cite the same line')
+
+    it "counts the final line when checking a universal tick", ->
+      testProof("(all x) Fx    tick SM\nFa    all D 1", true)
+      testProof("(all x) Fx    tick SM\n(all x) Gx    SM\nFa    all D 1\nGb    all D 2", false)
+
+    it "requires an actual instance even for a vacuous universal", ->
+      testProof("(all x) Fa    SM\nO", false)
+      testProof("(all x) Fa    SM\nFa    all D 1\nO", true)
+
+    it "allows a fresh existential witness to complete a branch", ->
+      testProof("(exists x) Fx    tick SM\nFa    exists D 1\nO", true)
+
+    it "handles an existential with no variable to instantiate", ->
+      testProof("(exists x) Fa    SM\n| Fa    exists D2 1", false)
+      testProof("(exists x) Fa    SM\nFa    exists D 1\nO", true)
+
+    it "rejects incomplete and captured instances on a tree", ->
+      testProof("(all x) Fxx    SM\nFax    all D 1\nO", false)
+      testProof("(all x) (exists y) Gxy    SM\n(exists y) Gyy    all D 1", false)

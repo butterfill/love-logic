@@ -48,7 +48,6 @@ rules =
     decomposition : [
       rule.from('not (φ and ψ)').to( rule.matches('not φ').and.branches() )
       rule.from('not (φ and ψ)').to( rule.matches('not ψ').and.branches() )
-      rule.from('φ').to( rule.matches('ψ') )
     ]  
   
   not_or :
@@ -103,7 +102,7 @@ rule.makeTickCheckers rules,
   arrow : rule.tickIf.someRuleAppliedInEveryBranch( rules.arrow.decomposition )
   double_arrow : rule.tickIf.someRuleAppliedInEveryBranch( [rules.double_arrow.decomposition[1], rules.double_arrow.decomposition[3]] )
   universal_quantifier : rule.tickIf.ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant( rules.universal.decomposition )
-  existential_quantifier : rule.tickIf.someRuleAppliedInEveryBranch( [rules.existential.decomposition2] )
+  existential_quantifier : rule.tickIf.someRuleAppliedInEveryBranch( [rules.existential.decomposition, rules.existential.decomposition2] )
   # identity : there is no `tickif` rule because identity statements cannot 
   # be ticked; but the .openBranch rule checks that no further 
   # information could be extracted from an identity statement.

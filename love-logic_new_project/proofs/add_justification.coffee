@@ -61,7 +61,7 @@ to = (block) ->
       line.getLinesThatCiteMe = getLinesThatCiteMe
       line.getCitedBlocks = getCitedBlocks
       line.isPremise = () ->
-        return line.justification.rule.connective is PREMISE_JUSTIFICATION.rule.connective
+        return line.justification?.rule?.connective is PREMISE_JUSTIFICATION.rule.connective
       
       return undefined  # Keep walking.
   block.walk walker
@@ -84,7 +84,7 @@ to = (block) ->
 
       block.getConclusion = () ->
         last = _.last block.content
-        if last.type is 'line' and last.sentence?
+        if last?.type is 'line' and last.sentence?
           return last.sentence
         return false # There is no conclusion
       

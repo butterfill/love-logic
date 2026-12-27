@@ -16,6 +16,12 @@ awFOL = dialectManager.getParser('awFOL')
 match = require './match'
 
 _subsForPNF = 
+  replace_nand :
+    from : 'φ ↑ ψ'
+    to : 'not (φ and ψ)'
+  replace_nor :
+    from : 'φ ↓ ψ'
+    to : 'not (φ or ψ)'
   replace_arrow :
     from : 'φ arrow ψ'
     to: '(not φ) or ψ'
@@ -182,6 +188,10 @@ exports.subs_eliminate_redundancy = subs_eliminate_redundancy
 # Apply the `sub` to the `expression`.  `sub` is like {from:"not not φ", to:"φ"}
 # If `sub` cannot be applied, returns `expression` unchanged.
 doSub = (expression, sub) ->
+  # Shortcut: unless `sub.from` is just a metavariable, it can only match things of its own type.
+  # (Not necessary, but saves lots of time because most attempts to match fail.)
+  if expression?.type isnt sub.from.type and sub.from.type not in ['expression_variable', 'term_metavariable', 'term_metavariable_hat']
+    return expression
   theMatches = match.findWithoutApplyingSubs expression, sub.from 
   if theMatches 
     return match.apply(sub.to, theMatches)
@@ -229,7 +239,7 @@ replace =  (expression, whatToReplace, o={}) ->
     e = expression
   else
     e = util.cloneExpression(expression) 
-  return util.walkMutate(e, walker)
+  return util.walkMutate(e, walker, stopAtBinder:o.stopAtBinder)
 
 exports.replace = replace
 
@@ -251,7 +261,9 @@ applySubstitutions = (expression) ->
       whatToReplace =
         from : s.from
         to : s.to
-      e = replace(e, whatToReplace)
+      # `[x-->null]` says that `x` must not occur at all, not even bound by a quantifier.
+      stopAtBinder = if s.to is null then undefined else s.from
+      e = replace(e, whatToReplace, {stopAtBinder})
     return e
     
   e = _.cloneDeep expression
@@ -274,26 +286,35 @@ isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
 _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   return true if util.areIdenticalExpressions(first, second)
   
+  # Lists (e.g. of the terms in a predicate) must agree item by item.
+  if _.isArray(first) or _.isArray(second)
+    return false unless _.isArray(first) and _.isArray(second) and first.length is second.length
+    for item, idx in first
+      return false unless _isOneASubstitutionInstanceOfTheOther(item, second[idx], sub)
+    return true
+  # Primitive values (e.g. of `true`) and `null` have no parts, so can only be identical.
+  return false unless _.isObject(first) and _.isObject(second)
+  
   testParts = (first, second) ->
-    for attr in [ 'substitutions', 'from', 'to'       #for substitions
+    for attr in [ # attributes with primitive values first for quick rejection:
+                  'type', 'name', 'letter', 'value'
+                  'substitutions', 'from', 'to'       #for substitions
                   'box','term'                        #for boxes
                   'boundVariable'
                   'termlist'
                   'left', 'right'
-                  # attributes with primitive values:
-                  'type', 'name', 'letter', 'value'   
                 ]
       if first[attr]? or second[attr]?
         return false unless first[attr]? and second[attr]?
-        if _.isString(first[attr])
-          return false unless first[attr] is second[attr]
-        else
-          return false unless _isOneASubstitutionInstanceOfTheOther(first[attr], second[attr], sub)
+        return false unless _isOneASubstitutionInstanceOfTheOther(first[attr], second[attr], sub)
     return true
   
   return true if testParts(first, second)
   
-  firstSubd = doSub( util.cloneExpression(first), sub )
+  firstClone = util.cloneExpression(first)
+  firstSubd = doSub( firstClone, sub )
+  # If `doSub` did not apply at this node, `testParts` already returned false.
+  return false if firstSubd is firstClone
   return true if testParts(firstSubd, second)
   return false 
   

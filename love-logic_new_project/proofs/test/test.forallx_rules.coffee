@@ -263,3 +263,80 @@ describe "forallx_rules", ->
       | (all x not Fx)  and (not all x Gx)     qn 1
     '''
     testProof(text, false)
+
+  it "does not let replacement rules change anything else", ->
+    for conclusion in ['Fa', 'Fb', 'Fab', 'Ga']
+      testProof("1. ¬¬Fa // premise\n2. #{conclusion} // DN 1", conclusion is 'Fa')
+      testProof("1. B ∧ ¬¬Fa // premise\n2. B ∧ #{conclusion} // DN 1", conclusion is 'Fa')
+  
+  it "allows universal intro only when every occurrence of the name is generalised", ->
+    premise = '1. ∀xRxx // premise\n2. Raa // all elim 1\n'
+    testProof("#{premise}3. ∀xRxx // all intro 2", true)
+    testProof("#{premise}3. ∀xRxa // all intro 2", false)
+  it "allows universal intro with a quantifier which binds nothing", ->
+    testProof('1. Fa // premise\n2. ∀xFa // all intro 1', true)
+
+  it "requires a single name at every free occurrence of the quantified variable", ->
+    # (A free variable can be used like a name.)
+    for instance in ['Raa', 'Rxx', 'Ryy', 'Rax', 'Rab', 'Rxy']
+      testProof("1. ∀xRxx // premise\n2. #{instance} // all elim 1", instance in ['Raa', 'Rxx', 'Ryy'])
+
+  it "allows using a free variable like a name", ->
+    testProof("1. ∀xFx // premise\n2. Fy // all elim 1\n3. ∃xFx // exists intro 2", true)
+    testProof("1. ∀xFx // premise\n2. Fx // all elim 1\n3. ∀yFy // all intro 2", true)
+    testProof("1. ∃xFx // premise\n2. | Fx\n3. | ---\n4. | ∃yFy // exists intro 2\n5. ∃yFy // exists elim 1, 2-4", true)
+  it "allows existential elimination when an inner quantifier binds the same variable", ->
+    testProof("1. ∃x∃xFx\n2. A\n3. ---\n4. | ∃xFx\n5. | ---\n6. | A // reit 2\n7. A // exists elim 1, 4-6", true)
+  it "does not allow a free variable where a name would not be allowed", ->
+    testProof("1. Fx // premise\n2. ∀xFx // all intro 1", false)
+    testProof("1. ∀xRxx // premise\n2. Rxx // all elim 1\n3. ∀yRyx // all intro 2", false)
+    testProof("1. ∃xFx // premise\n2. Gy // premise\n3. | Fy\n4. | ---\n5. | ∃x(Fx and Gx) // exists intro 3\n6. ∃xFx // exists elim 1, 3-5", false)
+    testProof("1. ∃xFx // premise\n2. | Fy\n3. | ---\n4. | Fy // reit 2\n5. Fy // exists elim 1, 2-4", false)
+
+  it "rejects variable capture in both directions of instantiation", ->
+    testProof("1. ∀x∃yRxy // premise\n2. ∃yRyy // all elim 1", false)
+    testProof("1. ∀yRyy // premise\n2. ∃x∀yRxy // exists intro 1", false)
+    testProof("1. ∀x∃yRxy // premise\n2. ∃yRay // all elim 1", true)
+
+  it "preserves the chosen variable in quantifier negation in both dialects", ->
+    try
+      for dialect in ['forallx', 'logicbook']
+        dialectManager.set(dialect)
+        quantifier = (q) -> if dialect is 'logicbook' then "(#{q})" else q
+        premise = "not #{quantifier('all y')} Fy    premise\n"
+        testProof(premise + "#{quantifier('exists y')} not Fy    qn 1", true)
+        testProof(premise + "#{quantifier('exists x')} not Fy    qn 1", false)
+    finally
+      setRulesAndParser()
+
+  it "does not allow existential elimination on a quantifier which binds nothing, or with an escaping witness", ->
+    try
+      for dialect in ['forallx', 'logicbook']
+        dialectManager.set(dialect)
+        q = if dialect is 'logicbook' then '(∃x)' else '∃x'
+        testProof("""
+          1 | #{q} Fa
+            |---
+          2 || Fa
+            ||---
+          3 || Fa     R 2
+          4 | Fa      ∃E 1, 2-3
+        """, false)
+        testProof("""
+          1 | #{q} Fx
+            |---
+          2 || Fa
+            ||---
+          3 || Fa     R 2
+          4 | Fa      ∃E 1, 2-3
+        """, false)
+    finally
+      setRulesAndParser()
+
+  it "does not crash when an earlier line has no justification", ->
+    testProof('''
+      1 | Fa
+        |---
+      2 | Gb
+      3 | ∀x Gx     ∀I 2
+    ''', false)

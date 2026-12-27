@@ -20,7 +20,9 @@ to = (block) ->
   walker = 
     visit : (item) ->
       return undefined unless item?.type?
-      if item.type isnt 'block'
+      if item.type is 'block'
+        item.listErrorMessages = listErrorMessages
+      else
         item.status = new LineStatus(item)
         # This might seem a bit pointless, but the idea is that
         # only modules concerned with checking the proof need to
@@ -38,6 +40,23 @@ to = (block) ->
 exports.to = to
 
 
+# Added to blocks (including the whole proof), so `@` is a block.
+# Lists the errors in the block and any blocks it contains.
+# Only call this after verifying the proof.
+listErrorMessages = () ->
+  errorMessages = []
+  walker = 
+    visit : (item) ->
+      return undefined unless item?.type in ['line', 'blank_line', 'close_branch', 'open_branch']
+      if item.status.verified is false
+        errorMsg = item.status.getMessage()
+        if errorMsg? and errorMsg isnt ''
+          errorMessages.push "#{item.number}: #{errorMsg}"
+      return undefined # Keep walking
+  @walk walker
+  return errorMessages.join('\n')
+
+
 class LineStatus
   constructor : (@line) ->
     @messages = []
@@ -53,6 +72,8 @@ class LineStatus
       @addMessage "the justification you supplied (#{@line.justificationText?.trim()}) either mentions a rule you can't use here or doesn't make sense."
     if @line.type is 'line' and not @line.justification? and not @line.justificationErrors?
       @addMessage "you supplied no justification for this line."
+    # These messages do not depend on verification.
+    @_parsingMessages = _.clone @messages
       
   
   addMessage : (text) -> 
@@ -64,18 +85,26 @@ class LineStatus
       @messages.push text
   clearMessages : () ->
     @messages = []
+    @_althoughIdx = undefined
+  # Remove all messages except those about parsing the line.
+  resetMessages : () ->
+    @clearMessages()
+    @messages = _.clone @_parsingMessages
   popMessage : () ->
     if @messages.length > 0
-      return @messages.pop()
+      msg = @messages.pop()
+      @_althoughIdx = undefined if @_althoughIdx is @messages.length
+      return msg
     return ''
   # An 'although' message is one that describes something correct about the
   # use of the rule. (e.g. 'although your conclusion has the right form ...')
+  # Further 'although' messages are joined to the first one.
   addAlthoughMessage : (text) ->
-    if @_addedAlthough?
-      @addMessage "and although #{text}"
+    if @_althoughIdx?
+      @messages[@_althoughIdx] += ", and although #{text}"
     else
+      @_althoughIdx = @messages.length
       @addMessage "although #{text}"
-      @_addedAlthough = true
   getMessage : () ->
     return "" if @messages.length is 0
     # @messages = _.uniq(@messages)
@@ -87,7 +116,7 @@ class LineStatus
       msg += " Further, #{@messages[2]}"
     if @messages.length > 3
       msg += " And, for another thing, #{@messages[3]}"
-    if @messages.length > 4
-      ((msg += " And #{x}") for x in @messages.splice(4))
+    # (Do not use `.splice` here: getting the message must not change it.)
+    msg += " And #{x}" for x in @messages[4..]
     return msg
   

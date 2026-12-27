@@ -163,7 +163,7 @@ _applyOneSubstitution = (expression) ->
     if not theSub?
       # This might happen if the subs are all like `α->α`.
       # In this case, remove `e.substitutions` but keep walking
-      return {newExpression:eClone, aResult:undefined}
+      return {newExpression, aResult:undefined}
 
     if _canApplySubAtInnermostPoint(newExpression, theSub)
       newTo = util.cloneExpression(theSub.to) 
@@ -213,14 +213,20 @@ _moveAllSubsInwards = (expression) ->
   
   walker = (e) ->
     return e if not e?.substitutions?
-    return e if e?.type? and e.type in ['name','variable','term_metavariable']
+    return e if e?.type? and e.type in util.termTypes
+    keptSubs = []
     theSub = _pullSub e
     while theSub
       if _isTermSub(theSub)
         e = _addSubToEveryTerm(e, theSub)
+      else if e.type in ['sentence_letter', 'expression_variable']
+        # Already at an atomic sentence or expression variable; keep the sub here
+        # instead of re-attaching it to `e` in a loop.
+        keptSubs.push(theSub)
       else 
         e = _addSubToEverySentence(e, theSub)
       theSub = _pullSub e
+    e.substitutions = keptSubs if keptSubs.length > 0
     return e
   
   eClone = util.cloneExpression expression
@@ -276,23 +282,15 @@ exports._addSubToEverySentence = _addSubToEverySentence
 
 _addSubToEveryX = (expression, theSub, expressionTypes) ->
   walker = (e) ->
-    return e if not e?.type?
-    return e if not (e.type in expressionTypes)
-
-     # Do not attach substitutions when in substitutions.
-    return e if walker._inSub 
-
-    if e.substitutions and not util.expressionHasSub(e, theSubClone)
-      e.substitutions.push(theSubClone)
-    else
-      e.substitutions = [theSubClone]
-      # console.log "\tadded #{util.expressionToString theSub.from}->#{util.expressionToString theSub.to}; got #{util.expressionToString e}"
+    return e unless e?.type in expressionTypes
+    return e if walker._inSub
+    unless util.expressionHasSub(e, theSub)
+      e.substitutions ?= []
+      e.substitutions.push util.cloneExpression(theSub)
     return e
-    
+
   eClone = util.cloneExpression expression
-  theSubClone = util.cloneExpression theSub
-  eClone = util.walkMutate(eClone, walker)
-  return eClone
+  return util.walkMutate(eClone, walker, stopAtBinder:theSub.from)
 
 # This assumes that `_moveAllSubsInwards` has been done
 # (otherwise it's harder to know exactly which subs will make a difference.)

@@ -99,10 +99,10 @@ rules =
   ]
   
   'quantifier-negation' : [
-    rule.from('φ').to( rule.replace('φ', {from:'not (all x) ψ', to:'(exists x) not ψ'}) )
-    rule.from('φ').to( rule.replace('φ', {to:'not (all x) ψ', from:'(exists x) not ψ'}) )
-    rule.from('φ').to( rule.replace('φ', {from:'not (exists x) ψ', to:'(all x) not ψ'}) )
-    rule.from('φ').to( rule.replace('φ', {to:'not (exists x) ψ', from:'(all x) not ψ'}) )
+    rule.from('φ').to( rule.replace('φ', {from:'not (all τ) ψ', to:'(exists τ) not ψ'}) )
+    rule.from('φ').to( rule.replace('φ', {to:'not (all τ) ψ', from:'(exists τ) not ψ'}) )
+    rule.from('φ').to( rule.replace('φ', {from:'not (exists τ) ψ', to:'(all τ) not ψ'}) )
+    rule.from('φ').to( rule.replace('φ', {to:'not (exists τ) ψ', from:'(all τ) not ψ'}) )
   ]
   
   

@@ -65,8 +65,42 @@ describe "proof", ->
       result = theProof.verify()
       expect(result).to.be.true
     
-    it "enables us to get errors associated with a single line"
-    it "enables us to get errors associated with each line of the proof"
+    it "enables us to get errors associated with a single line", ->
+      theProof = proof.parse '''
+        1. A and B      // premise
+        2. C            // and elim 1
+      '''
+      theProof.verify()
+      expect(theProof.getLine(1).getErrorMessage()).to.equal('')
+      expect(theProof.getLine(2).getErrorMessage()).to.match(/not correct because/)
+    it "enables us to get errors associated with each line of the proof", ->
+      theProof = proof.parse '''
+        1. A and B      // premise
+        2. C            // and elim 1
+        3. A            // and elim 1
+        4. D            // and elim 1
+      '''
+      theProof.verify()
+      numbers = (msg.split(':')[0] for msg in theProof.listErrorMessages().split('\n'))
+      expect(numbers).to.deep.equal(['2', '4'])
+    it "gives the same result and messages when you verify a proof twice", ->
+      theProof = proof.parse '''
+        1. A and B      // premise
+        2. C            // and elim 1
+        3. D
+        4. E and        // and elim 1
+      '''
+      expect(theProof.verify()).to.be.false
+      messages = theProof.listErrorMessages()
+      expect(theProof.verify()).to.be.false
+      expect(theProof.listErrorMessages()).to.equal(messages)
+    it "says how many lines and subproofs you should have cited", ->
+      theProof = proof.parse '''
+        1. A            // premise
+        2. A and A      // and intro 1
+      '''
+      theProof.verify()
+      expect(theProof.listErrorMessages()).to.contain('(you cited 1 line)')
     
     it "verifies a simple proof", ->
       text = '''
