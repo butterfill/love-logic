@@ -92,6 +92,18 @@ walk = (expression, fn, o) ->
 exports.walk = walk  
 
 
+# The attributes with primitive values come first because comparing them is quick 
+# and usually enough to show that two expressions differ.
+COMPARED_ATTRIBUTES = [ 
+  # attributes with primitive values:
+  'type', 'name', 'letter', 'value'
+  'substitutions', 'from', 'to'       #for substitions
+  'box','term'                        #for boxes
+  'boundVariable'
+  'termlist'
+  'left', 'right'
+]
+
 # Walk through `firstExp` and `otherExp` comparing them with `comparator`.
 # Stop as soon as `comparator` returns false.
 # This will visit termlists, terms, and bound variables.
@@ -109,9 +121,9 @@ walkCompare = (firstExp, otherExp, comparator, o={}) ->
   if firstExp is null or otherExp is null
     return (firstExp is otherExp)
 
-  for test in [_.isBoolean, _.isNumber, _.isString]
-    if test(firstExp) or test(otherExp)
-      return (firstExp is otherExp)
+  # Primitive values (`undefined` included) must be identical.
+  if typeof firstExp isnt 'object' or typeof otherExp isnt 'object'
+    return (firstExp is otherExp)
   
   if _.isArray(firstExp) or _.isArray(otherExp)
     return false unless _.isArray(firstExp) and _.isArray(otherExp) 
@@ -120,14 +132,7 @@ walkCompare = (firstExp, otherExp, comparator, o={}) ->
       return false unless walkCompare(e, otherExp[idx], comparator)
     return true
   
-  for attr in [ 'substitutions', 'from', 'to'       #for substitions
-                'box','term'                        #for boxes
-                'boundVariable'
-                'termlist'
-                'left', 'right'
-                # attributes with primitive values:
-                'type', 'name', 'letter', 'value'   
-              ]
+  for attr in COMPARED_ATTRIBUTES
     if attr of firstExp or attr of otherExp
       return false unless attr of firstExp and attr of otherExp
       return false unless walkCompare(firstExp[attr], otherExp[attr], comparator)

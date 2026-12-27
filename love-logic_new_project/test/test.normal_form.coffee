@@ -21,7 +21,7 @@ containsType = (expression, type) ->
 # ----
 # Helpers for the exhaustive semantic tests.
 
-CONNECTIVES = ['and', 'or', 'arrow', '↔']
+CONNECTIVES = ['and', 'or', 'arrow', '↔', 'nand', 'nor']
 
 # `sentences` plus everything you can make from them using one connective.
 combine = (sentences) ->
@@ -63,7 +63,6 @@ truthValues = (expression, worlds) ->
 
 # An independent check that `expression` is some quantifiers followed by a
 # conjunction of disjunctions of literals.
-# (Unlike `normalForm.isPNF`, counts identities and truth values as atomic.)
 isPrenexCNF = (expression) ->
   isLiteral = (e) ->
     e = e.left if e.type is 'not'
@@ -246,6 +245,15 @@ describe "normalForm", ->
       expect(predicate2.termlist[0].name).to.equal(quantifier2.boundVariable.name)
   
   
+    it "leaves the outer variable alone when an inner quantifier binds the same name", ->
+      expression = fol.parse 'exists x ((all x G(x)) and F(x))'
+      result = normalForm.renameVariables expression
+      expect(util.areIdenticalExpressions(result, fol.parse('exists x1 ((all x2 G(x2)) and F(x1))'))).to.be.true
+    it "does not rename free variables, or capture them", ->
+      expression = fol.parse '(exists x F(x)) and R(x,x1)'
+      result = normalForm.renameVariables expression
+      expect(util.areIdenticalExpressions(result, fol.parse('(exists x2 F(x2)) and R(x,x1)'))).to.be.true
+
   describe "listJuncts", ->
     it "should get the juncts right in 'P and (Q and (R or (P1 and P2)))'", ->
       result = normalForm.listJuncts fol.parse('P and (Q and (R or (P1 and P2)))'), 'and'
@@ -721,7 +729,7 @@ describe "normalForm", ->
       depthOne = combine ['A', 'B']
 
       it "(no connectives, or one)", ->
-        expect(depthOne.length).to.equal(20)
+        expect(depthOne.length).to.equal(28)
         checkNormalForms depthOne, PROPOSITIONAL_WORLDS
       it "(negations)", ->
         checkNormalForms ("not (#{s})" for s in depthOne), PROPOSITIONAL_WORLDS
@@ -773,15 +781,14 @@ describe "normalForm", ->
         checkNormalForms sentences, RELATIONAL_WORLDS
 
       it "(an inner quantifier which binds the same variable as the outer one)", ->
-        # This only covers cases where the outer variable does not occur again after
-        # the inner quantifier.  `renameVariables` gets the others wrong: for example,
-        # `exists x ((all x G(x)) and F(x))`.  (`↔` is left out for the same reason:
-        # replacing it repeats its left side after its right side.)
+        # (It matters which comes first: the outer variable may occur again after the 
+        # scope of the inner quantifier has ended.)
         sentences = []
         for first in QUANTIFIERS
           for second in QUANTIFIERS
-            for connective in ['and', 'or', 'arrow']
+            for connective in CONNECTIVES
               sentences.push "#{first} x (F(x) #{connective} (#{second} x G(x)))"
+              sentences.push "#{first} x ((#{second} x G(x)) #{connective} F(x))"
         checkNormalForms sentences, MONADIC_WORLDS
 
     describe "`areExpressionsEquivalent` never equates sentences which differ in truth value", ->
@@ -796,8 +803,7 @@ describe "normalForm", ->
         checkEquivalenceIsSound sentences, RELATIONAL_WORLDS
 
     it "`isPNF` recognises the results of `prenexNormalForm`", ->
-      # (Without identity because `isPNF` doesn't treat identities as atomic.)
-      sentences = combine(['A', 'B']).concat combine(['exists x F(x)', 'all x G(x)'])
+      sentences = combine(['A', 'B', 'true']).concat combine(['exists x F(x)', 'all x x=a'])
       problems = []
       for sentence in sentences
         pnf = normalForm.prenexNormalForm fol.parse(sentence)

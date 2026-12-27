@@ -504,15 +504,19 @@ describe 'substitute', ->
         util.delExtraneousProperties expression
         result = substitute.applySubstitutions expression
         expect(result).to.equal(null)
-        
 
-
-
-
-
-
-
-
-
-
-
+  describe 'isOneASubstitutionInstanceOfTheOther', ->
+    dblNeg = {from: fol.parse('not not φ'), to: fol.parse('φ')}
+    check = (first, second) ->
+      return substitute.isOneASubstitutionInstanceOfTheOther(fol.parse(first), fol.parse(second), dblNeg)
+    it "allows replacing part of a sentence", ->
+      expect(check 'not not F(a)', 'F(a)').to.be.true
+      expect(check 'B and not not F(a)', 'B and F(a)').to.be.true
+      expect(check 'all x not not R(x,a)', 'all x R(x,a)').to.be.true
+    it "does not allow anything else to change", ->
+      for sentence in ['F(b)', 'F(a,b)', 'F(x)', 'G(a)', 'true']
+        expect(check('not not F(a)', sentence), sentence).to.be.false
+        expect(check('B and not not F(a)', "B and #{sentence}"), sentence).to.be.false
+      expect(check 'R(a,b)', 'R(b,a)').to.be.false
+      expect(check 'a=b', 'b=a').to.be.false
+      expect(check 'not not true', 'false').to.be.false

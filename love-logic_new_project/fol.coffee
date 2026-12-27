@@ -131,14 +131,14 @@ _decorate = (expression) ->
     e.getFreeVariableNames = () ->
       allTerms = util.listTerms(e)
       allVariableNames = _.uniq( (t.name for t in allTerms when t.type is 'variable') )
-      unboundVariables = (v for v in allVariableNames when normalForm.isVariableFree(v, expression))
+      unboundVariables = (v for v in allVariableNames when normalForm.isVariableFree(v, e))
       return unboundVariables
 
     e.negate = () ->
       return _decorate(op.negate(e))
     
     e.convertToPNFsimplifyAndSort = () ->
-      newE = normalForm.convertToPNFsimplifyAndSort(expression)
+      newE = normalForm.convertToPNFsimplifyAndSort(e)
       _decorate(newE)
       return newE
     

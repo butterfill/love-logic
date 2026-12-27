@@ -17,13 +17,15 @@ prenexNormalForm = (expression) ->
   result = util.cloneExpression expression
   
   # Some substitutions only need doing once.
+  result = substitute.doSubRecursive(result, substitute.subsForPNF.replace_nand)
+  result = substitute.doSubRecursive(result, substitute.subsForPNF.replace_nor)
   result = substitute.doSubRecursive(result, substitute.subsForPNF.replace_arrow)
   result = substitute.doSubRecursive(result, substitute.subsForPNF.replace_double_arrow)
   result = renameVariables result
 
   # The rest of the substitutions may need to be done repeatedly.
   pnf = (e) ->
-    for name,sub of substitute.subsForPNF when not (name in ['replace_arrow', 'replace_double_arrow'])
+    for name,sub of substitute.subsForPNF when not (name in ['replace_nand', 'replace_nor', 'replace_arrow', 'replace_double_arrow'])
       e = substitute.doSubRecursive(e, sub)
     return e
   result = util.exhaust result, pnf
@@ -74,11 +76,9 @@ isPNF = (expression) ->
   nestedDisjuncts = ( listJuncts(junct, 'or') for junct in conjuncts)
   for someDisjuncts in nestedDisjuncts
     for disjunct in someDisjuncts
-      # We are only allowed sentence letters or negations in here
-      return false unless (disjunct.type in ['not', 'sentence_letter', 'predicate'])
-      if disjunct.type is 'not'
-        # The thing negated must be a sentence letter or predicate
-        return false unless disjunct.left.type in ['sentence_letter','predicate']
+      # We are only allowed atomic sentences and their negations in here.
+      atom = (disjunct.left if disjunct.type is 'not') or disjunct
+      return false unless atom.type in ['sentence_letter', 'predicate', 'identity', 'value']
   return true
 exports.isPNF = isPNF
 
@@ -90,54 +90,52 @@ exports.isPNF = isPNF
 #
 # The new variable names will have the form `newVariableBaseName[0-9]+` .
 # If you want to create a pattern to match, set `newVariableBaseName` to 'τ'.
+#
+# Variables which are not bound by any quantifier keep their names (and no quantifier
+# will be given a new variable with the same name as one of these).
+#
+# This modifies `expression` in place.
 renameVariables = (expression, newVariableBaseName) ->
   newVariableBaseName ?= 'x'
   newVariableType = ('term_metavariable' if newVariableBaseName[0] in ['α','β','γ','τ']) or 'variable'
   
-  _newVarIdx = 0 #Note: this is not a number because we need to mutate it.
-  # The keys are the old variable names, values are their replacements.
-  _newVarNames = {} 
-  # The keys are the new variable names, values are what they replaced.
-  _oldVarNames = {}
+  # Call `fn(variable, newName)` for every variable in `e`, including those attached 
+  # to quantifiers.  `newName` is undefined if no quantifier binds the variable.  
+  # `scope` is a map from the names of variables which are bound at this point 
+  # to their new names; `getNewName` provides a new name for each quantifier.
+  walkWithScope = (e, scope, getNewName, fn) ->
+    return unless _.isObject(e) # (E.g. `null` can occur in substitutions.)
+    if _.isArray(e)
+      walkWithScope(item, scope, getNewName, fn) for item in e
+      return
+    if e.type is 'variable'
+      # (`_.has` in case someone has a variable called, e.g., `constructor`.)
+      fn e, (scope[e.name] if _.has(scope, e.name))
+      return
+    if e.boundVariable?
+      # Extend a copy of `scope` so that the enclosing binding (if any) 
+      # is intact when we get to whatever comes after this quantifier.
+      scope = _.clone scope
+      scope[e.boundVariable.name] = getNewName()
+    for attr in ['box', 'substitutions', 'from', 'to', 'boundVariable', 'termlist', 'term', 'left', 'right']
+      walkWithScope(e[attr], scope, getNewName, fn) if e[attr]?
+    return
   
-  # Get a replacement name for the `variable`, either the current replacement
-  # if there is one, or else a new replacement (which is saved for next time
-  # we see a variable with the same name).
-  getReplacementName = (variable) ->
-    if not _newVarNames[variable.name]?
-      _newVarIdx += 1
-      newName = "#{newVariableBaseName}#{_newVarIdx}"
-      _newVarNames[variable.name] = newName
-    return _newVarNames[variable.name]
-
-  # Force whatever name was replaced by `variable.name` (if any)
-  # to be discarded, so that future occurrences of variables with this 
-  # name will get a different name.
-  setNewReplacementName = (variable) ->
-    if _newVarNames[variable.name]?
-      delete _newVarNames[variable.name]
+  freeNames = {}
+  walkWithScope expression, {}, (-> true), (variable, isBound) ->
+    freeNames[variable.name] = true unless isBound
   
-  topDownWalker = (expression) ->
-    return expression if expression is null # Because null can occur in substitutions.
-    return expression unless (expression?.boundVariable?) or (expression?.type? and expression.type is 'variable')
-    
-    # Require that a new replacement name be used for a variable every time 
-    # we see it bound to a quantifier.
-    #
-    # Note: `expression.boundVariable?` is the test for whether an awFOL 
-    # expression is a quantifier.  
-    # (What follows should generalise in case new quantifiers are added.)
-    if expression.boundVariable?
-      setNewReplacementName(expression.boundVariable)
+  newVarIdx = 0
+  getNewName = ->
+    newVarIdx += 1
+    newVarIdx += 1 while _.has(freeNames, "#{newVariableBaseName}#{newVarIdx}")
+    return "#{newVariableBaseName}#{newVarIdx}"
+  walkWithScope expression, {}, getNewName, (variable, newName) ->
+    return unless newName?
+    variable.name = newName
+    variable.type = newVariableType
   
-    if expression?.type? and expression.type is 'variable'
-      variable = expression
-      variable.name = getReplacementName(variable)
-      variable.type = newVariableType
-      
-    return expression
-  
-  return util.walkMutate(expression, topDownWalker, topDown:true)
+  return expression
     
 exports.renameVariables = renameVariables
 

@@ -13,5 +13,7 @@ console.log pnf.toString()
 ```
 
 Notes:
+- All connectives other than `not`, `and` and `or` are replaced, including `↑` (nand) and `↓` (nor).
+- Each quantifier is given its own variable. Free variables keep their names.
 - If you work directly with ASTs, ensure you convert to PNF before applying PNF-only operations.
 - Use `expression.toString()` to view expressions with symbols for the current dialect.
