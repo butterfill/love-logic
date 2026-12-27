@@ -533,6 +533,8 @@ exports.replace = (sentence, sub) ->
     return priorMatches
   checkFunctions = [baseCheck]
   return {
+    pattern : pattern
+    sub : sub
     check : (line, priorMatches) ->
       currentMatches = priorMatches
       for f in checkFunctions
@@ -732,6 +734,9 @@ subproof = (premisePattern, conclusionPattern) ->
   toStringFunctions = [baseToString]
   return {
     type : 'subproof'
+    premise : premiseReq
+    conclusion : conclusionReq
+    contents : []   # Patterns for other lines (see `.contains`).
     
     check : (subproof, priorMatches) ->
       currentMatches = priorMatches
@@ -744,6 +749,7 @@ subproof = (premisePattern, conclusionPattern) ->
     # Use like `rule.subproof('not φ', 'φ2').contains('ψ', 'not ψ')`
     contains : (listOfSentencesThatMustBeInSubproof...) ->
       listOfSentencesThatMustBeInSubproof = (parseAndDecorateIfNecessary(x) for x in listOfSentencesThatMustBeInSubproof)
+      @contents.push(listOfSentencesThatMustBeInSubproof...)
       newCheck = (subproof, priorMatches) ->
         # Get the lines of proof against which we will match:
         linesOfProof = []
