@@ -5,13 +5,10 @@
 ## 1. Setup & Initialization
 
 ### Importing
-Include the bundle in your project. If using TypeScript, ensure `awfol.d.ts` is visible to your compiler.
+The package is ESM only and includes TypeScript declarations.
 
 ```typescript
-import { fol, proof } from '@love-logic/core/vendor';
-
-// Or CommonJS
-// const { fol, proof } = require('./path/to/awfol.bundle.js');
+import { fol, proof } from '@butterfill/awfol';
 ```
 
 ### Setting the Dialect
@@ -107,8 +104,8 @@ const candidate = fol.parse('not not (A and B)');
 const matchMap = candidate.findMatches(pattern);
 
 if (matchMap) {
-  // matchMap.φ is the expression (A and B)
-  console.log("Matched content:", matchMap['φ'].toString());
+  // matchMap.φ is the expression (A and B).  It has no methods, so to display it:
+  console.log("Matched content:", fol.parse('φ').applyMatches(matchMap).toString());
 } else {
   console.log("Did not match pattern");
 }
@@ -133,7 +130,7 @@ Proofs are formatted text strings.
 |---
 | A                 // and elim 1
 | B                 // and elim 1
-| B and A           // and intro 3,2
+| B and A           // and intro 4,3
 ```
 
 ### Parsing and Verifying

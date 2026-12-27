@@ -1,6 +1,6 @@
 # README awfol Library for Agents
 
-This document is for coding agents that need to use `@butterfill/awfol` correctly and efficiently.
+This document is for coding agents that need to use `@butterfill/awfol` in an application. (To change the library itself, read `AGENTS.md` at the top of the repository.)
 
 It describes the supported package surface, the runtime model, the main gotchas, and the shortest path to solving common tasks.
 
@@ -107,6 +107,8 @@ fol.setDialect('lpl');
 
 If you do not set the dialect, the default is `lpl`.
 
+All the package's entry points share the current dialect. (In 1.2.0 and earlier, each had its own.)
+
 ### Consequence for agents
 
 Do not assume calls are independent if your code changes the dialect midway through a task. If a workflow mixes dialect-sensitive operations, set the dialect immediately before the operation that needs it.
@@ -198,6 +200,8 @@ expr.toString({ replaceSymbols: false });
 expr.toString({ replaceSymbols: true, symbols: fol.symbols.default });
 ```
 
+Use a new options object each time: `toString` sets `symbols` on the object it is given, so reusing one after changing dialect gives the old dialect's symbols.
+
 ### `expr.evaluate(world)`
 
 Evaluates an expression against a world object.
@@ -275,7 +279,11 @@ if (typeof parsed === 'string') {
 }
 ```
 
+Call `verify()` before `listErrorMessages()`: until then, most mistakes are not listed.
+
 ### `theProof.getLine(lineNumber)`
+
+`lineNumber` is the position in the text, counting from 1 and including dividers and blank lines, not the number written in the proof. Throws if there is no such line.
 
 Returns a line object with methods like:
 
