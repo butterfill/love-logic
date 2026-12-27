@@ -20,7 +20,8 @@ Evaluator = (sentenceText, @world) ->
   else
     @sentence = sentenceText    
   # `varStack` is used in interpreting quantifier expressions.
-  # it is a map from variable names to 
+  # it is a map from variable names to lists of the objects assigned to them, innermost
+  # quantifier last.  (The list is empty when no quantifier currently binds the variable.)
   @varStack = {}
   # @logSentence()
   return @
@@ -53,24 +54,21 @@ Evaluator::evaluate = (sentence) ->
     return (not @evaluate(sentence.left)) or @evaluate(sentence.right)
   
   if sentence.type is 'double_arrow'
-    return (@evaluate(sentence.left) is @evaluate(sentence.right))
+    # (Compare truth values because a sentence letter the world doesn’t mention is
+    # `undefined`, which counts as false.)
+    return (not @evaluate(sentence.left)) is (not @evaluate(sentence.right))
   
   if sentence.type is 'sentence_letter'
     return @world[sentence.letter]
   
   if sentence.type is 'predicate' or sentence.type is 'identity'
-    predicate = sentence
-    if predicate.type is 'identity'
-      predicateExtension = ([x,x] for x in @world.domain)
-    else
-      predicateExtension = @world.predicates[predicate.name]
-    valuesOfPredicateTerms = @instantiate_terms(predicate.termlist)
-    # console.log "predicateExtension #{JSON.stringify predicateExtension, null, 4}"
-    # console.log "valuesOfPredicateTerms #{JSON.stringify valuesOfPredicateTerms, null, 4}"
-    # The following test uses lodash's `_.where` function to see whether the valuesOfPredicateTerms
-    # are in the predicateExtension.
-    test = _.where predicateExtension, valuesOfPredicateTerms
-    return test.length>0 
+    values = @instantiate_terms(sentence.termlist)
+    if sentence.type is 'identity'
+      [left, right] = values
+      return _.isEqual(left, right) and _.some(@world.domain, (object) -> _.isEqual(object, left))
+    # `values` must be one of the tuples in the predicate’s extension.  (So a tuple with
+    # too many members doesn’t count: `F(a)` isn’t true because `F` is true of [a,b].)
+    return _.some @world.predicates[sentence.name], (tuple) -> _.isEqual(tuple, values)
   
   if sentence.type is 'existential_quantifier' or sentence.type is 'universal_quantifier'
     boundVariable = sentence.boundVariable
@@ -98,7 +96,7 @@ Evaluator::instantiate_terms = (termlist) ->
       res.push @world.names[term.name]
     else if term.type is 'variable'
       variable = term
-      if not (variable.name of @varStack)
+      unless @varStack[variable.name]?.length > 0
         throw new Error "The variable #{variable.name} is not bound by any quantifier."
       res.push _.last @varStack[variable.name]
     else

@@ -178,6 +178,21 @@ describe 'evaluate.evaluate', ->
     res = evaluate("exists x Tall(x)", world)
     expect(res).to.be.true
 
+  it "should throw when a variable occurs after the scope of a quantifier has ended", ->
+    world = {domain:[0], predicates:{F:[[0]], G:[[0]]}}
+    for sentence in ['F(x)', '(exists x F(x)) and G(x)', 'exists x F(x) and G(x)', '(all x F(x)) arrow G(x)']
+      expect((-> evaluate(sentence, world)), sentence).to.throw(/variable x is not bound/)
+  it "should let you use a variable again after an inner quantifier which binds it", ->
+    world = {domain:[0,1], predicates:{G:[[0],[1]], F:[[0]]}}
+    expect(evaluate('exists x ((all x G(x)) and F(x))', world)).to.be.true
 
+  it "should not count longer or shorter tuples as in the extension of a predicate", ->
+    world = {domain:[1,2], names:{a:1, b:2}, predicates:{F:[[1,2]], R:[[1]]}}
+    expect(evaluate('F(a,b)', world)).to.be.true
+    expect(evaluate('F(a)', world)).to.be.false
+    expect(evaluate('R(a)', world)).to.be.true
+    expect(evaluate('R(a,b)', world)).to.be.false
 
-
+  it "should treat a sentence letter which is not in the world as false in `↔`", ->
+    expect(evaluate('A ↔ B', {A:false})).to.be.true
+    expect(evaluate('A ↔ B', {A:true})).to.be.false
