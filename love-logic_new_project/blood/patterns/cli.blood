@@ -1,0 +1,15 @@
+namespace patterns.cli
+
+/// Answers one request per line of standard input. `parity.cjs` uses it to reach `dispatch`
+/// without WASM; the library itself does not need it.
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        for line in input.lines() {
+            if line.len() > 0 {
+                std.sys.Stdio.write_out(patterns.dispatch(line))?
+                std.sys.Stdio.write_out("\n")?
+            }
+        }
+    }
+}

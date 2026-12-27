@@ -1,0 +1,83 @@
+namespace patterns
+
+/// Runs one request, `{"method": "match.find", "args": [...]}`, and returns the result itself as
+/// JSON, or `{"error": "message"}`. `index.cjs` lists the methods and their arguments.
+pub fn dispatch(input: str) -> str {
+    let result = try answer(input)
+    match result {
+        .Ok(text) => text.clone(),
+        .Err(f) => {
+            let out = std.bytes.Bytes.new()
+            write_json(.Object([member("error", .Text(f.message.clone()))]), mut out)
+            out.to_str() ?? "{\"error\":\"invalid text\"}"
+        },
+    }
+}
+
+priv fn answer(input: str) -> str fails { Fault } {
+    let value = std.json.decode_value_bytes(std.bytes.of_str(input), std.json.MAX_VALUE_DEPTH) catch {
+        std.json.Bad { .. } => fail Fault { message: "request is not valid JSON, or nests deeper than 256 levels" }
+    }
+    let request = from_json(value)
+    let method = text_of(request, "method")
+    let result = call(method, items_of(request, "args"))?
+    let out = std.bytes.Bytes.new()
+    write_json(result, mut out)
+    out.to_str() catch { std.Malformed { .. } => fail Fault { message: "result is not valid text" } }
+}
+
+/// A missing trailing argument is null, as `undefined` is once it has been through JSON.
+priv fn arg(args: Vec<Node>, i: u64) -> Node {
+    if i < args.len() { args[i].clone() } else { .Null }
+}
+
+priv fn or_false(found: Option<Node>) -> Node {
+    if found is .Some(n) { n.clone() } else { .Flag(false) }
+}
+
+priv fn no_clone(options: Node) -> bool {
+    if get(options, "noClone") is .Some(v) { v is .Flag(true) } else { false }
+}
+
+priv fn call(method: str, args: Vec<Node>) -> Node fails { Fault } {
+    let a = arg(args, 0)
+    let b = arg(args, 1)
+    let c = arg(args, 2)
+    if method == "match.find" { return or_false(find(a, b, c)?) }
+    if method == "match.findWithoutApplyingSubs" { return or_false(find_plain(a, b, c)?) }
+    if method == "match.apply" { return fill(a, b, no_clone(c))? }
+    if method == "match._moveAllSubsInwards" { return move_inwards(a)? }
+    if method == "match._addSubToEveryTerm" { return add_sub(a, b, true)? }
+    if method == "match._addSubToEverySentence" { return add_sub(a, b, false)? }
+    if method == "match.start" { return if contains_subs(a) { move_inwards(a)? } else { .Null } }
+    if method == "match.branch" { return branch(a)? }
+    if method == "substitute.subsForPNF" { return rule_table(PNF_RULES)? }
+    if method == "substitute.subs_eliminate_redundancy" { return rule_table(REDUNDANCY_RULES)? }
+    if method == "substitute.doSub" { return do_sub(a, need(b, "from")?, need(b, "to")?)? }
+    if method == "substitute.doSubRecursive" {
+        return run(a, .Rewrite { from: need(b, "from")?, to: need(b, "to")? })?
+    }
+    if method == "substitute.replace" { return replace(a, need(b, "from")?, need(b, "to")?, no_clone(c))? }
+    if method == "substitute.applySubstitutions" { return apply_substitutions(a)? }
+    if method == "substitute.isOneASubstitutionInstanceOfTheOther" {
+        return .Flag(is_instance(clean(a), clean(b), need(c, "from")?, need(c, "to")?)?)
+    }
+    fail Fault { message: "unknown method: $method" }
+}
+
+/// One step of `_applyOrSkipSubstitutions`, for `doAfterApplyingSubstitutions`, whose callback
+/// has to stay in JavaScript.
+priv fn branch(e: Node) -> Node fails { Fault } {
+    let applied = run(e, .TakeSub(true))?
+    let skipped = run(e, .TakeSub(false))?
+    let differ = !same(applied, skipped)?
+    let applied_done = !contains_subs(applied)
+    let skipped_done = !contains_subs(skipped)
+    .Object([
+        member("applied", applied),
+        member("appliedDone", .Flag(applied_done)),
+        member("skipped", skipped),
+        member("skippedDone", .Flag(skipped_done)),
+        member("differ", .Flag(differ)),
+    ])
+}

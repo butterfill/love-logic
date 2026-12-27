@@ -1,0 +1,10 @@
+// A command-line stand-in for the WASM glue: one request on stdin, one answer on stdout.
+// The parity tests in test/ drive the port through it.
+namespace forms.cli
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        std.sys.Stdio.write_out(forms.dispatch(input))?
+    }
+}

@@ -1,0 +1,301 @@
+// Reading, comparing, cloning and matching awFOL syntax trees held as JSON values:
+// the parts of util.coffee, match.coffee and substitute.coffee that normal forms need.
+namespace forms
+
+/// What each metavariable of a pattern stands for.
+pub struct Binds {
+    pub names: Vec<str>
+    pub values: Vec<std.json.Value>
+}
+
+// The attributes `util.cloneExpression` keeps, in its order.
+const ATTRS: [str; 13] = [
+    "substitutions", "from", "to", "box", "term", "boundVariable", "termlist",
+    "left", "right", "type", "name", "letter", "value",
+]
+
+/// JS `v[key]?`: present and not null.
+pub fn has(v: std.json.Value, key: str) -> bool {
+    match v.get_view(key) {
+        .Some(x) => !x.is_null(),
+        .None => false,
+    }
+}
+
+/// The text stored under `key`, or "" when there is none.
+pub fn text_at(v: std.json.Value, key: str) -> str {
+    match v.get_view(key) {
+        .Some(x) => x.as_str() ?? "",
+        .None => "",
+    }
+}
+
+pub fn is_type(v: std.json.Value, name: str) -> bool {
+    match v.get_view("type") {
+        .Some(x) => match x {
+            .Str { value } => value == name,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+/// A copy of the value under `key`, or null.
+pub fn child(v: std.json.Value, key: str) -> std.json.Value {
+    v.get(key) ?? .Null
+}
+
+pub fn text_value(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+/// `v` with `key` set to `x`, keeping the order of the other fields.
+pub fn with_field(v: std.json.Value, key: str, move x: std.json.Value) -> std.json.Value {
+    let names: buf<str> = std.buf.new()
+    let items: buf<std.json.Value> = std.buf.new()
+    let slot: Option<u64> = .None
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            names.push(keys.get(i).clone())
+            if keys.get(i) == key {
+                slot = .Some(i)
+                items.push(std.json.Value.Null)
+            } else {
+                items.push(values.get(i).clone())
+            }
+        }
+    }
+    match slot {
+        .Some(i) => items.set(i, move x),
+        .None => {
+            names.push(key.clone())
+            items.push(move x)
+        },
+    }
+    .Object { keys: names, values: items }
+}
+
+pub fn without_field(v: std.json.Value, key: str) -> std.json.Value {
+    let names: buf<str> = std.buf.new()
+    let items: buf<std.json.Value> = std.buf.new()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) != key {
+                names.push(keys.get(i).clone())
+                items.push(values.get(i).clone())
+            }
+        }
+    }
+    .Object { keys: names, values: items }
+}
+
+/// `util.cloneExpression`: a copy holding only the attributes that carry meaning.
+pub fn clone_expression(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..items.len() { out.push(clone_expression(items.get(i))) }
+            .List { items: out }
+        },
+        .Object { .. } => {
+            let names: buf<str> = std.buf.new()
+            let kept: buf<std.json.Value> = std.buf.new()
+            for attr in ATTRS {
+                if v.get_view(attr) is .Some(x) {
+                    names.push(attr.clone())
+                    kept.push(clone_expression(x))
+                }
+            }
+            .Object { keys: names, values: kept }
+        },
+        _ => v.clone(),
+    }
+}
+
+/// `util.areIdenticalExpressions`.
+pub fn identical(a: std.json.Value, b: std.json.Value) -> bool {
+    if a is .List { items: xs } {
+        if b is .List { items: ys } {
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() {
+                if !identical(xs.get(i), ys.get(i)) { return false }
+            }
+            return true
+        }
+        return false
+    }
+    if !a.is_object() || !b.is_object() { return a == b }
+    if text_at(a, "type") != text_at(b, "type") { return false }
+    for attr in ATTRS {
+        match a.get_view(attr) {
+            .Some(x) => match b.get_view(attr) {
+                .Some(y) => { if !identical(x, y) { return false } },
+                .None => { return false },
+            },
+            .None => { if b.get_view(attr).is_some() { return false } },
+        }
+    }
+    true
+}
+
+/// The name of the metavariable `p` is, or "" when it is something else.
+priv fn metavariable(p: std.json.Value) -> str {
+    if is_type(p, "expression_variable") { return text_at(p, "letter") }
+    if is_type(p, "term_metavariable") || is_type(p, "term_metavariable_hat") { return text_at(p, "name") }
+    ""
+}
+
+priv fn bound_at(b: Binds, name: str) -> Option<u64> {
+    for i in 0..b.names.len() {
+        if b.names[i] == name { return .Some(i) }
+    }
+    .None
+}
+
+/// `match.findWithoutApplyingSubs`: whether `e` is an instance of `p`, recording in `b`
+/// what each metavariable stands for.
+pub fn matches(e: std.json.Value, p: std.json.Value, mut b: Binds) -> bool {
+    let name = metavariable(p)
+    if name != "" {
+        if bound_at(b, name) is .Some(i) { return identical(e, b.values[i]) }
+        if is_type(p, "term_metavariable_hat") && !is_type(e, "name_hat") { return false }
+        if !has(p, "box") {
+            b.names.push(move name)
+            b.values.push(e.clone())
+            return true
+        }
+        if !has(e, "box") { return false }
+        b.names.push(move name)
+        b.values.push(without_field(e, "box"))
+        return matches(child(e, "box"), child(p, "box"), mut b)
+    }
+    if e is .List { items: xs } {
+        if p is .List { items: ys } {
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() {
+                if !matches(xs.get(i), ys.get(i), mut b) { return false }
+            }
+            return true
+        }
+        return false
+    }
+    if !e.is_object() || !p.is_object() { return e == p }
+    if text_at(e, "type") != text_at(p, "type") { return false }
+    for attr in ATTRS {
+        match e.get_view(attr) {
+            .Some(x) => match p.get_view(attr) {
+                .Some(y) => { if !matches(x, y, mut b) { return false } },
+                .None => { return false },
+            },
+            .None => { if p.get_view(attr).is_some() { return false } },
+        }
+    }
+    true
+}
+
+/// Whether `util.walkMutate` descends into `key`.
+pub fn walks(key: str, in_substitution: bool) -> bool {
+    if key == "from" || key == "to" { return in_substitution }
+    if key == "left" || key == "right" || key == "termlist" || key == "boundVariable" { return true }
+    key == "term" || key == "box" || key == "substitutions"
+}
+
+/// `util.walkMutate`, bottom up, for a stateless `f`; answers a new tree.
+pub fn walk_up(v: std.json.Value, f: (move std.json.Value) -> std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..items.len() { out.push(walk_up(items.get(i), f)) }
+            .List { items: out }
+        },
+        .Object { keys, values } => {
+            let in_substitution = is_type(v, "substitution")
+            let names: buf<str> = std.buf.new()
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..keys.len() {
+                names.push(keys.get(i).clone())
+                if walks(keys.get(i), in_substitution) {
+                    out.push(walk_up(values.get(i), f))
+                } else {
+                    out.push(values.get(i).clone())
+                }
+            }
+            f(std.json.Value.Object { keys: names, values: out })
+        },
+        _ => v.clone(),
+    }
+}
+
+/// `match.apply`: `p` with each bound metavariable replaced by what it stands for.
+pub fn apply(p: std.json.Value, b: Binds) -> std.json.Value {
+    let pattern = clone_expression(p)
+    walk_up(pattern, { move e => fill(move e, b) })
+}
+
+priv fn fill(move e: std.json.Value, b: Binds) -> std.json.Value {
+    let name = metavariable(e)
+    if name == "" { return e }
+    let .Some(i) = bound_at(b, name) else { return e }
+    let out = clone_expression(b.values[i])
+    if has(e, "substitutions") { out = with_field(out, "substitutions", child(e, "substitutions")) }
+    if has(e, "box") { out = with_field(out, "box", child(e, "box")) }
+    out
+}
+
+/// `substitute.doSubRecursive`.
+pub fn substitute(e: std.json.Value, from: std.json.Value, to: std.json.Value) -> std.json.Value {
+    walk_up(e, { move x => rewrite(move x, from, to) })
+}
+
+priv fn rewrite(move e: std.json.Value, from: std.json.Value, to: std.json.Value) -> std.json.Value {
+    let b = Binds { names: [], values: [] }
+    if matches(e, from, mut b) { apply(to, b) } else { e }
+}
+
+/// `util.expressionContainsSubstitutions`.
+pub fn contains_substitutions(v: std.json.Value) -> bool {
+    match v {
+        .List { items } => {
+            for i in 0..items.len() {
+                if contains_substitutions(items.get(i)) { return true }
+            }
+            false
+        },
+        .Object { .. } => {
+            if has(v, "substitutions") { return true }
+            for attr in ATTRS {
+                if v.get_view(attr) is .Some(x) {
+                    if contains_substitutions(x) { return true }
+                }
+            }
+            false
+        },
+        _ => false,
+    }
+}
+
+/// `JSON.stringify(v, null, 4)`, leaving out the bridge's identity tags.
+pub fn pretty(v: std.json.Value) -> str {
+    let text = untagged(v).encode()
+    std.json.format_pretty_with(text, std.json.PrettyOptions { indent: 4 }) ?? text
+}
+
+priv fn untagged(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..items.len() { out.push(untagged(items.get(i))) }
+            .List { items: out }
+        },
+        .Object { keys, values } => {
+            let names: buf<str> = std.buf.new()
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..keys.len() {
+                if keys.get(i) != "$$id" {
+                    names.push(keys.get(i).clone())
+                    out.push(untagged(values.get(i)))
+                }
+            }
+            .Object { keys: names, values: out }
+        },
+        _ => v.clone(),
+    }
+}

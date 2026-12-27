@@ -1,0 +1,130 @@
+// The JSON entry point. A request is `{"method": NAME, "args": [..]}`, where NAME is an export
+// of normal_form.coffee; the answer is the bare JSON result, or `{"error": "message"}`.
+namespace forms
+
+pub fn dispatch(input: str) -> str {
+    try { answer(input)?.encode() } catch {
+        Fault { message } => failure(message),
+        std.json.Bad { at, .. } => failure("invalid JSON request at byte $at"),
+    }
+}
+
+priv fn failure(message: str) -> str {
+    let o = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+    o.push("error", text_value(message))
+    std.json.ObjectBuilder.finish(move o).encode()
+}
+
+priv fn boolean(b: bool) -> std.json.Value { .Bool { value: b } }
+
+// The expression in argument `i`, for functions that read its properties at once.
+priv fn expression(args: std.json.Value, i: u64, method: str) -> std.json.Value fails { Fault } {
+    let e = item(args, i)
+    if !e.is_object() { fail Fault { message: "$method called without an expression" } }
+    e
+}
+
+priv fn text_arg(args: std.json.Value, i: u64, method: str) -> str fails { Fault } {
+    match item(args, i).as_str() {
+        .Some(s) => s,
+        .None => fail Fault { message: "$method expects a string as argument ${i + 1}" },
+    }
+}
+
+priv fn elements(v: std.json.Value, method: str) -> Vec<std.json.Value> fails { Fault } {
+    if !v.is_array() { fail Fault { message: "$method expects a list" } }
+    let out: Vec<std.json.Value> = []
+    for i in 0..v.len() { out.push(item(v, i)) }
+    out
+}
+
+priv fn texts(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { out.push(item(v, i).as_str() ?? "") }
+    out
+}
+
+priv fn text_list(names: Vec<str>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for name in names { out.push(text_value(name)) }
+    .List { items: out }
+}
+
+priv fn answer(input: str) -> std.json.Value fails { Fault, std.json.Bad } {
+    let request = std.json.Value.parse(input)?
+    let method = text_at(request, "method")
+    let args = child(request, "args")
+    if !args.is_array() { fail Fault { message: "request needs a list of args" } }
+    let first = item(args, 0)
+    let second = item(args, 1)
+    let third = item(args, 2)
+
+    if method == "prenexNormalForm" { return prenex_normal_form(first)? }
+    if method == "isPNF" { return boolean(is_pnf(expression(args, 0, method)?)?) }
+    if method == "renameVariables" {
+        let base = if second.is_null() { "x" } else { text_arg(args, 1, method)? }
+        return rename_variables(first, base)
+    }
+    if method == "convertToPNFsimplifyAndSort" { return simplify_and_sort(first)? }
+    if method == "areExpressionsEquivalent" {
+        return pnf_equivalent(prenex_normal_form(first)?, prenex_normal_form(second)?)?
+    }
+    if method == "arePNFExpressionsEquivalent" { return pnf_equivalent(first, second)? }
+    if method == "sortPNFExpression" { return sort_pnf(expression(args, 0, method)?)? }
+    if method == "removeQuantifiers" { return remove_quantifiers(expression(args, 0, method)?) }
+    if method == "listJuncts" {
+        return list_value(list_juncts(expression(args, 0, method)?, text_arg(args, 1, method)?)?)
+    }
+    if method == "sortJuncts" {
+        let juncts = elements(first, method)?
+        sort_juncts(mut juncts)?
+        return list_value(juncts)
+    }
+    if method == "sortListOfJuncts" {
+        let lists: Vec<Vec<std.json.Value>> = []
+        for x in elements(first, method)? { lists.push(elements(x, method)?) }
+        sort_lists(mut lists)?
+        let out: Vec<std.json.Value> = []
+        for juncts in lists { out.push(list_value(juncts)) }
+        return list_value(out)
+    }
+    if method == "rebuildExpression" {
+        return rebuild(elements(first, method)?, text_arg(args, 1, method)?)?
+    }
+    if method == "listQuants" {
+        let bound: Vec<std.json.Value> = []
+        let body = list_quants(expression(args, 0, method)?, text_arg(args, 1, method)?, mut bound)?
+        let o = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+        o.push("quantifiedExpression", body)
+        if bound.len() > 0 { o.push("boundVariables", list_value(bound)) }
+        return std.json.ObjectBuilder.finish(move o)
+    }
+    if method == "getPrefixedQuantifiers" { return prefixed_quantifiers(expression(args, 0, method)?) }
+    if method == "attachExpressionToQuantifiers" { return attach(first, second) }
+    if method == "arePrefixedQuantifiersEquivalent" {
+        let p = Prefix {
+            kind: text_at(third, "quantifierType"),
+            left: texts(child(third, "leftBoundVariables")),
+            right: texts(child(third, "rightBoundVariables")),
+        }
+        return boolean(same_prefix(first, second, mut p))
+    }
+    if method == "sortIdentityStatements" {
+        if second.is_null() { return sort_identities_by_quantifiers(first) }
+        return sort_identities(first, texts(second))
+    }
+    if method == "_getVariableOrder" {
+        let o = OrderSoFar {
+            kind: text_at(second, "quantifierType"),
+            run: texts(child(second, "thisTypeBoundVariables")),
+            all: texts(child(second, "allBoundVariables")),
+        }
+        return text_list(variable_order(first, mut o))
+    }
+    if method == "eliminateRedundancyInPNF" { return eliminate_redundancy(first)? }
+    if method == "isVariableFree" {
+        return boolean(is_variable_free(text_arg(args, 0, method)?, expression(args, 1, method)?))
+    }
+    if method == "removeQuantifiersThatBindNothing" { return remove_idle_quantifiers(first) }
+    fail Fault { message: "unknown method: $method" }
+}

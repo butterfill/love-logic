@@ -1,0 +1,482 @@
+// A port of normal_form.coffee: prenex normal form, and comparing expressions in it
+// while ignoring trivial differences such as the order of conjuncts.
+namespace forms
+
+/// Why a request could not be answered; `message` is what the caller sees.
+pub struct Fault {
+    pub message: str
+}
+
+/// Which names `rename` is currently giving to variables.
+pub struct Renaming {
+    pub base: str
+    pub kind: str
+    pub count: u64 = 0
+    pub names: Map<str, str>
+    pub source: std.json.Value
+}
+
+/// The run of same-type quantifiers `same_prefix` has reached.
+pub struct Prefix {
+    pub kind: str = ""
+    pub left: Vec<str>
+    pub right: Vec<str>
+}
+
+/// The run of same-type quantifiers `variable_order` has reached.
+pub struct OrderSoFar {
+    pub kind: str = ""
+    pub run: Vec<str>
+    pub all: Vec<str>
+}
+
+pub fn list_value(items: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for x in items { out.push(x.clone()) }
+    .List { items: out }
+}
+
+// The rules of `table` from row `first` up to row `last`, applied in turn.
+priv fn apply_rules(e: std.json.Value, table: std.json.Value, first: u64, last: u64) -> std.json.Value {
+    let out = e.clone()
+    for i in first..last {
+        if table.at_view(i) is .Some(row) {
+            if row.at_view(1) is .Some(from) {
+                if row.at_view(2) is .Some(to) { out = substitute(out, from, to) }
+            }
+        }
+    }
+    out
+}
+
+priv fn rules(text: str) -> std.json.Value fails { Fault } {
+    std.json.Value.parse(text) catch { std.json.Bad { .. } => fail Fault { message: "built-in rules are malformed" } }
+}
+
+priv fn expand_negated_connective(move e: std.json.Value) -> std.json.Value {
+    if !is_type(e, "nand") && !is_type(e, "nor") { return e }
+    let op = if is_type(e, "nand") { "and" } else { "or" }
+    let out = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+    out.push("type", text_value("not"))
+    out.push("left", with_field(e, "type", text_value(op)))
+    out.push("right", .Null)
+    std.json.ObjectBuilder.finish(move out)
+}
+
+pub fn prenex_normal_form(e: std.json.Value) -> std.json.Value fails { Fault } {
+    let table = rules(PNF_RULES)?
+    // Rows 0 and 1 replace the arrows, which only needs doing once.
+    let expanded = walk_up(clone_expression(e), { move x => expand_negated_connective(move x) })
+    let post = rename_variables(apply_rules(expanded, table, 0, 2), "x")
+    let pre = std.json.Value.Null
+    while !identical(pre, post) {
+        pre = post.clone()
+        post = apply_rules(pre, table, 2, table.len())
+    }
+    post
+}
+
+pub fn eliminate_redundancy(e: std.json.Value) -> std.json.Value fails { Fault } {
+    let table = rules(REDUNDANCY_RULES)?
+    let post = e.clone()
+    let pre = std.json.Value.Null
+    while !identical(pre, post) {
+        pre = clone_expression(post)
+        post = sort_pnf(apply_rules(pre, table, 0, table.len()))?
+    }
+    remove_idle_quantifiers(post)
+}
+
+pub fn is_pnf(e: std.json.Value) -> bool fails { Fault } {
+    for junct in list_juncts(remove_quantifiers(e), "and")? {
+        for atom in list_juncts(junct, "or")? {
+            if is_type(atom, "not") {
+                let negated = child(atom, "left")
+                if !is_type(negated, "sentence_letter") && !is_type(negated, "predicate") && !is_type(negated, "identity") { return false }
+            } else if !is_type(atom, "sentence_letter") && !is_type(atom, "predicate") && !is_type(atom, "identity") {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Renames variables so that each quantifier binds a distinct one.
+pub fn rename_variables(e: std.json.Value, base: str) -> std.json.Value {
+    let meta = base.starts_with("α") || base.starts_with("β") || base.starts_with("γ") || base.starts_with("τ")
+    let kind = if meta { "term_metavariable" } else { "variable" }
+    let r = Renaming { base: base.clone(), kind: kind.clone(), names: Map.new(), source: e.clone() }
+    rename(e, mut r)
+}
+
+// The order in which `util.walkMutate` visits the parts of an expression.
+const VISITS: [str; 9] = ["box", "substitutions", "from", "to", "boundVariable", "termlist", "term", "left", "right"]
+
+priv fn rename(v: std.json.Value, mut r: Renaming) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..items.len() { out.push(rename(items.get(i), mut r)) }
+            .List { items: out }
+        },
+        .Object { keys, values } => {
+            // Only bound variables are renamed. A nested binder may shadow an
+            // outer name, but cannot change the scope of its right sibling.
+            if is_type(v, "variable") {
+                let .Some(name) = r.names.lookup(text_at(v, "name")) else { return v.clone() }
+                let named = with_field(v, "name", text_value(name))
+                return with_field(named, "type", text_value(r.kind))
+            }
+            let previous: Option<str> = .None
+            let old = ""
+            if v.get_view("boundVariable") is .Some(bound) {
+                old = text_at(bound, "name").clone()
+                previous = r.names.remove(old)
+                r.count += 1
+                while is_variable_free("${r.base}${r.count}", r.source) { r.count += 1 }
+                r.names.insert(old.clone(), "${r.base}${r.count}")
+            }
+            let in_substitution = is_type(v, "substitution")
+            let names: buf<str> = std.buf.new()
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..keys.len() {
+                names.push(keys.get(i).clone())
+                if walks(keys.get(i), in_substitution) {
+                    out.push(std.json.Value.Null)
+                } else {
+                    out.push(values.get(i).clone())
+                }
+            }
+            for key in VISITS {
+                if walks(key, in_substitution) {
+                    for i in 0..keys.len() {
+                        if keys.get(i) == key { out.set(i, rename(values.get(i), mut r)) }
+                    }
+                }
+            }
+            if has(v, "boundVariable") {
+                let _ = r.names.remove(old)
+                if previous is .Some(saved) { r.names.insert(old.clone(), saved.clone()) }
+            }
+            .Object { keys: names, values: out }
+        },
+        _ => v.clone(),
+    }
+}
+
+pub fn remove_quantifiers(e: std.json.Value) -> std.json.Value {
+    if has(e, "boundVariable") { remove_quantifiers(child(e, "left")) } else { e.clone() }
+}
+
+pub fn list_juncts(e: std.json.Value, kind: str) -> Vec<std.json.Value> fails { Fault } {
+    let out: Vec<std.json.Value> = []
+    push_juncts(e, kind, mut out)?
+    out
+}
+
+priv fn push_juncts(e: std.json.Value, kind: str, mut out: Vec<std.json.Value>) fails { Fault } {
+    if !has(e, "type") {
+        fail Fault { message: "listJuncts called with type = $kind and unrecognized expression = ${pretty(e)}" }
+    }
+    if !is_type(e, kind) {
+        out.push(e.clone())
+        return
+    }
+    push_juncts(child(e, "left"), kind, mut out)?
+    push_juncts(child(e, "right"), kind, mut out)?
+}
+
+// The order of two texts or two booleans; anything else counts as equal, as in JS.
+priv fn compare_scalars(a: std.json.Value, b: std.json.Value) -> i64 {
+    if a is .Str { value: x } {
+        if b is .Str { value: y } {
+            return if x < y { -1 } else if x > y { 1 } else { 0 }
+        }
+    }
+    if a is .Bool { value: x } {
+        if b is .Bool { value: y } {
+            return if x == y { 0 } else if y { -1 } else { 1 }
+        }
+    }
+    0
+}
+
+priv fn type_rank(kind: str) -> u64 {
+    if kind == "value" { 5 }
+    else if kind == "sentence_letter" { 10 }
+    else if kind == "predicate" { 20 }
+    else if kind == "identity" { 30 }
+    else if kind == "name" { 50 }
+    else if kind == "variable" { 60 }
+    else { 0 }
+}
+
+priv fn compare_types(a: std.json.Value, b: std.json.Value) -> i64 {
+    let x = type_rank(text_at(a, "type"))
+    let y = type_rank(text_at(b, "type"))
+    if x == 0 || y == 0 || x == y { 0 } else if x < y { -1 } else { 1 }
+}
+
+/// `util.termComparator`.
+pub fn compare_terms(a: std.json.Value, b: std.json.Value) -> i64 {
+    let by_type = compare_types(a, b)
+    if by_type != 0 { return by_type }
+    compare_scalars(child(a, "name"), child(b, "name"))
+}
+
+priv fn later_term(identity: std.json.Value) -> std.json.Value {
+    let terms = child(identity, "termlist")
+    let first = item(terms, 0)
+    let second = item(terms, 1)
+    if compare_terms(first, second) > 0 { second } else { first }
+}
+
+pub fn item(list: std.json.Value, i: u64) -> std.json.Value {
+    list.at(i) ?? .Null
+}
+
+/// `util.atomicExpressionComparator`.
+pub fn compare_atoms(a: std.json.Value, b: std.json.Value) -> i64 fails { Fault } {
+    let by_type = compare_types(a, b)
+    if by_type != 0 { return by_type }
+    let a_not = is_type(a, "not")
+    let b_not = is_type(b, "not")
+    // A negation is ordered by what it negates, and comes just after it.
+    if a_not && b_not { return compare_atoms(child(a, "left"), child(b, "left"))? }
+    if a_not {
+        let by_atom = compare_atoms(child(a, "left"), b)?
+        return if by_atom == 0 { 1 } else { by_atom }
+    }
+    if b_not {
+        let by_atom = compare_atoms(a, child(b, "left"))?
+        return if by_atom == 0 { -1 } else { by_atom }
+    }
+    if has(a, "value") { return compare_scalars(child(a, "value"), child(b, "value")) }
+    if has(a, "letter") { return compare_scalars(child(a, "letter"), child(b, "letter")) }
+    if has(a, "name") { return compare_scalars(child(a, "name"), child(b, "name")) }
+    if has(a, "termlist") {
+        if !has(b, "termlist") { fail Fault { message: "Could not do a comparison for ${pretty(b)}" } }
+        return compare_terms(later_term(a), later_term(b))
+    }
+    fail Fault { message: "Could not do a comparison for ${pretty(a)}" }
+}
+
+priv fn ordering(n: i64) -> Ordering {
+    if n < 0 { .Less } else if n > 0 { .Greater } else { .Equal }
+}
+
+pub fn sort_juncts(mut juncts: Vec<std.json.Value>) fails { Fault } {
+    juncts.sort_by({ a, b => ordering(compare_atoms(a, b)?) })?
+}
+
+priv fn compare_lists(a: Vec<std.json.Value>, b: Vec<std.json.Value>) -> i64 fails { Fault } {
+    if a.len() < b.len() { return -1 }
+    if a.len() > b.len() { return 1 }
+    for i in 0..a.len() {
+        let by_atom = compare_atoms(a[i], b[i])?
+        if by_atom != 0 { return by_atom }
+    }
+    0
+}
+
+pub fn sort_lists(mut lists: Vec<Vec<std.json.Value>>) fails { Fault } {
+    lists.sort_by({ a, b => ordering(compare_lists(a, b)?) })?
+}
+
+pub fn sort_pnf(e: std.json.Value) -> std.json.Value fails { Fault } {
+    let lists: Vec<Vec<std.json.Value>> = []
+    for junct in list_juncts(remove_quantifiers(e), "and")? {
+        let atoms = list_juncts(junct, "or")?
+        sort_juncts(mut atoms)?
+        lists.push(move atoms)
+    }
+    sort_lists(mut lists)?
+    let conjuncts: Vec<std.json.Value> = []
+    for atoms in lists { conjuncts.push(rebuild(atoms, "or")?) }
+    attach(rebuild(conjuncts, "and")?, prefixed_quantifiers(e))
+}
+
+pub fn rebuild(juncts: Vec<std.json.Value>, kind: str) -> std.json.Value fails { Fault } {
+    if juncts.len() == 0 { fail Fault { message: "rebuildExpression called with listOfJuncts = " } }
+    let i = juncts.len() - 1
+    let out = juncts[i].clone()
+    while i > 0 {
+        i -= 1
+        let o = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+        o.push("type", text_value(kind))
+        o.push("left", juncts[i])
+        o.push("right", out)
+        out = std.json.ObjectBuilder.finish(move o)
+    }
+    out
+}
+
+/// The body under the leading quantifiers of type `kind`, adding their variables to `bound`,
+/// innermost first.
+pub fn list_quants(e: std.json.Value, kind: str, mut bound: Vec<std.json.Value>) -> std.json.Value fails { Fault } {
+    if !has(e, "type") {
+        fail Fault { message: "listQuants called with type = $kind and unrecognized expression = ${pretty(e)}" }
+    }
+    if !is_type(e, kind) { return e.clone() }
+    let body = list_quants(child(e, "left"), kind, mut bound)?
+    bound.push(child(e, "boundVariable"))
+    body
+}
+
+/// A copy of just the leading quantifiers of `e`, or null when there are none.
+pub fn prefixed_quantifiers(e: std.json.Value) -> std.json.Value {
+    if !has(e, "boundVariable") { return .Null }
+    let o = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+    o.push("type", child(e, "type"))
+    if e.get_view("symbol") is .Some(x) { o.push("symbol", x) }
+    if e.get_view("location") is .Some(x) { o.push("location", x) }
+    o.push("boundVariable", child(e, "boundVariable"))
+    o.push("left", prefixed_quantifiers(child(e, "left")))
+    o.push("right", std.json.Value.Null)
+    std.json.ObjectBuilder.finish(move o)
+}
+
+/// `quantifiers` with `e` put under the last of them.
+pub fn attach(e: std.json.Value, quantifiers: std.json.Value) -> std.json.Value {
+    if quantifiers.is_null() { return e.clone() }
+    with_field(quantifiers, "left", attach(e, child(quantifiers, "left")))
+}
+
+/// Whether two expressions start with equivalent quantifiers: runs of one type may be reordered.
+pub fn same_prefix(left: std.json.Value, right: std.json.Value, mut p: Prefix) -> bool {
+    let kind = text_at(left, "type")
+    if p.kind != kind {
+        p.left.sort()
+        p.right.sort()
+        if p.left != p.right { return false }
+        p.left.clear()
+        p.right.clear()
+        p.kind = kind.clone()
+    }
+    if !has(left, "boundVariable") { return !has(right, "boundVariable") }
+    if !is_type(right, kind) { return false }
+    p.left.push(text_at(child(left, "boundVariable"), "name"))
+    p.right.push(text_at(child(right, "boundVariable"), "name"))
+    same_prefix(child(left, "left"), child(right, "left"), mut p)
+}
+
+/// The names of the leading quantifiers' variables; those in a run of one type are sorted.
+pub fn variable_order(e: std.json.Value, mut o: OrderSoFar) -> Vec<str> {
+    let kind = text_at(e, "type")
+    if o.kind != kind {
+        o.run.sort()
+        for name in o.run { o.all.push(name.clone()) }
+        o.run.clear()
+        o.kind = kind.clone()
+    }
+    if !has(e, "boundVariable") { return o.all.clone() }
+    o.run.push(text_at(child(e, "boundVariable"), "name"))
+    variable_order(child(e, "left"), mut o)
+}
+
+priv fn rank(order: Vec<str>, term: std.json.Value) -> i64 {
+    let name = text_at(term, "name")
+    for i in 0..order.len() {
+        if order[i] == name { return i.to_i64() }
+    }
+    -1
+}
+
+pub fn sort_identities(e: std.json.Value, order: Vec<str>) -> std.json.Value {
+    if !has(e, "type") { return e.clone() }
+    if !is_type(e, "identity") {
+        let out = e.clone()
+        if has(e, "left") { out = with_field(out, "left", sort_identities(child(e, "left"), order)) }
+        if has(e, "right") { out = with_field(out, "right", sort_identities(child(e, "right"), order)) }
+        return out
+    }
+    let terms = child(e, "termlist")
+    let first = item(terms, 0)
+    let second = item(terms, 1)
+    let swap = compare_terms(first, second) == 1
+    if is_type(first, "variable") && is_type(second, "variable") {
+        // The order of the quantifiers decides, and equal ranks keep the order by name.
+        let a = rank(order, first)
+        let b = rank(order, second)
+        if a != b { swap = a > b }
+    }
+    let pair: buf<std.json.Value> = std.buf.new()
+    if swap {
+        pair.push(move second)
+        pair.push(move first)
+    } else {
+        pair.push(move first)
+        pair.push(move second)
+    }
+    with_field(e, "termlist", std.json.Value.List { items: pair })
+}
+
+pub fn sort_identities_by_quantifiers(e: std.json.Value) -> std.json.Value {
+    let o = OrderSoFar { run: [], all: [] }
+    sort_identities(e, variable_order(e, mut o))
+}
+
+pub fn simplify_and_sort(e: std.json.Value) -> std.json.Value fails { Fault } {
+    canonical(prenex_normal_form(e)?)?
+}
+
+// An expression in PNF without redundancy, sorted.
+priv fn canonical(e: std.json.Value) -> std.json.Value fails { Fault } {
+    sort_identities_by_quantifiers(sort_pnf(eliminate_redundancy(e)?)?)
+}
+
+/// Whether two expressions in PNF are equivalent. When the left one has substitutions such as
+/// `φ[α-->β]`, answers what the JS `match.find` needs to settle it instead of a boolean.
+pub fn pnf_equivalent(left: std.json.Value, right: std.json.Value) -> std.json.Value fails { Fault } {
+    let target = canonical(right)?
+    let pattern = rename_variables(canonical(left)?, "τ")
+    let pattern_core = remove_quantifiers(pattern)
+    let core = remove_quantifiers(target)
+    if contains_substitutions(pattern_core) {
+        let o = std.json.ObjectBuilder { keys: std.buf.new(), values: std.buf.new() }
+        o.push("needsMatch", std.json.Value.Bool { value: true })
+        o.push("pattern", pattern)
+        o.push("patternCore", pattern_core)
+        o.push("right", target)
+        o.push("rightCore", core)
+        return std.json.ObjectBuilder.finish(move o)
+    }
+    let b = Binds { names: [], values: [] }
+    let same = false
+    if matches(core, pattern_core, mut b) {
+        let p = Prefix { left: [], right: [] }
+        same = same_prefix(apply(pattern, b), target, mut p)
+    }
+    .Bool { value: same }
+}
+
+pub fn is_variable_free(name: str, e: std.json.Value) -> bool {
+    if e.get_view("termlist") is .Some(terms) {
+        for i in 0..terms.len() {
+            if terms.at_view(i) is .Some(term) {
+                if has(term, "name") && text_at(term, "name") == name { return true }
+            }
+        }
+    }
+    if e.get_view("boundVariable") is .Some(bound) {
+        if has(bound, "name") && text_at(bound, "name") == name { return false }
+    }
+    if e.get_view("left") is .Some(x) {
+        if is_variable_free(name, x) { return true }
+    }
+    if e.get_view("right") is .Some(x) {
+        if is_variable_free(name, x) { return true }
+    }
+    false
+}
+
+pub fn remove_idle_quantifiers(e: std.json.Value) -> std.json.Value {
+    let copy = clone_expression(e)
+    walk_up(copy, { move x => drop_if_idle(move x) })
+}
+
+priv fn drop_if_idle(move e: std.json.Value) -> std.json.Value {
+    if !has(e, "boundVariable") { return e }
+    let body = child(e, "left")
+    if is_variable_free(text_at(child(e, "boundVariable"), "name"), body) { e } else { body }
+}

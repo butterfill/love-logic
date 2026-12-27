@@ -1,0 +1,389 @@
+namespace patterns
+
+/// What `walk` does at each node: one variant per walker function in the CoffeeScript.
+pub enum Step {
+    /// `_moveAllSubsInwards`
+    Inward
+    /// `_addSubToEveryTerm` / `_addSubToEverySentence`
+    Attach { sub: Node, terms: bool }
+    /// `_applyOneSubstitution` / `_skipOneSubstitution`
+    TakeSub { apply: bool }
+    /// `match.apply`
+    Fill { matches: Node }
+    /// `doSubRecursive`
+    Rewrite { from: Node, to: Node }
+    /// `replace`
+    Replace { from: Node, to: Node }
+    /// `applySubstitutions`
+    RunSubs
+}
+
+const REPLACE_TO_NULL: str = "_internal: replace to null"
+
+priv fn is_term_type(t: str) -> bool {
+    t == "name" || t == "variable" || t == "term_metavariable"
+}
+
+priv fn is_sentence_atom(t: str) -> bool {
+    t == "sentence_letter" || t == "expression_variable"
+}
+
+/// The name a metavariable is matched under, or `.None` for any other node.
+priv fn metavariable(n: Node) -> Option<str> {
+    let t = text_of(n, "type")
+    if t == "expression_variable" { return .Some(text_of(n, "letter")) }
+    if t == "term_metavariable" || t == "term_metavariable_hat" { return .Some(text_of(n, "name")) }
+    .None
+}
+
+// ---- comparing
+
+priv fn is_scalar(n: Node) -> bool { n is .Flag(_) || n is .Number(_) || n is .Text(_) }
+
+priv fn same_scalar(a: Node, b: Node) -> bool {
+    match a {
+        .Flag(x) => if b is .Flag(y) { x == y } else { false },
+        .Number(x) => if b is .Number(y) { x == y } else { false },
+        .Text(x) => if b is .Text(y) { x == y } else { false },
+        _ => false,
+    }
+}
+
+/// `util.walkCompare`. With `matching`, metavariables in `b` are bound in `matches`.
+priv fn compare(a: Node, b: Node, matching: bool, mut matches: Node) -> bool fails { Fault } {
+    if matching {
+        if metavariable(b) is .Some(name) { return bind(a, b, name, mut matches)? }
+    }
+    if is_null(a) || is_null(b) { return is_null(a) && is_null(b) }
+    if is_scalar(a) || is_scalar(b) { return same_scalar(a, b) }
+    if a is .List(xs) {
+        if b is .List(ys) {
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() {
+                if !compare(xs[i], ys[i], matching, mut matches)? { return false }
+            }
+            return true
+        }
+        return false
+    }
+    if b is .List(_) { return false }
+    for i in 0..attr_count() {
+        if get(a, ATTRS[i]) is .Some(x) {
+            if get(b, ATTRS[i]) is .Some(y) {
+                if !compare(x, y, matching, mut matches)? { return false }
+            } else {
+                return false
+            }
+        } else {
+            if get(b, ATTRS[i]).is_some() { return false }
+        }
+    }
+    true
+}
+
+priv fn bind(value: Node, pattern: Node, name: str, mut matches: Node) -> bool fails { Fault } {
+    if get(matches, name) is .Some(bound) { return same(value, bound)? }
+    if text_of(pattern, "type") == "term_metavariable_hat" && text_of(value, "type") != "name_hat" {
+        return false
+    }
+    if !has(pattern, "box") {
+        matches = with(matches, name, value.clone())?
+        return true
+    }
+    matches = with(matches, name, without(clean(value), "box"))?
+    if !has(value, "box") { return false }
+    let value_box = need(value, "box")?
+    let pattern_box = need(pattern, "box")?
+    compare(value_box, pattern_box, true, mut matches)?
+}
+
+/// `util.areIdenticalExpressions`.
+priv fn same(a: Node, b: Node) -> bool fails { Fault } {
+    let unused: Node = .Null
+    compare(a, b, false, mut unused)?
+}
+
+/// `match.findWithoutApplyingSubs`; `.None` is JavaScript's `false`.
+priv fn find_plain(expression: Node, pattern: Node, matches: Node) -> Option<Node> fails { Fault } {
+    let found: Node = if is_null(matches) { .Object([]) } else { matches.clone() }
+    if compare(expression, pattern, true, mut found)? { .Some(found) } else { .None }
+}
+
+// ---- walking
+
+/// Copies `e`, applying `step` depth-first in the order of `util.walkMutate`.
+/// `done` is set once `TakeSub` has dealt with a substitution.
+priv fn walk(e: Node, step: Step, in_sub: bool, mut done: bool) -> Node fails { Fault } {
+    if done { return e.clone() }
+    if e is .List(items) {
+        let out: Vec<Node> = []
+        for x in items { out.push(walk(x, step, in_sub, mut done)?) }
+        return .List(out)
+    }
+    let node = e.clone()
+    if e is .Object(_) {
+        node = walk_child(node, "box", step, in_sub, mut done)?
+        node = walk_child(node, "substitutions", step, true, mut done)?
+        if text_of(node, "type") == "substitution" {
+            let from = need(node, "from")?
+            node = with(node, "from", walk(from, step, in_sub, mut done)?)?
+            let to = need(node, "to")?
+            node = with(node, "to", walk(to, step, in_sub, mut done)?)?
+        }
+        node = walk_child(node, "boundVariable", step, in_sub, mut done)?
+        node = walk_child(node, "termlist", step, in_sub, mut done)?
+        node = walk_child(node, "term", step, in_sub, mut done)?
+        node = walk_child(node, "left", step, in_sub, mut done)?
+        node = walk_child(node, "right", step, in_sub, mut done)?
+    }
+    if done { return node }
+    visit(node, step, in_sub, mut done)?
+}
+
+priv fn walk_child(node: Node, key: str, step: Step, in_sub: bool, mut done: bool) -> Node fails { Fault } {
+    if !has(node, key) { return node.clone() }
+    let child = need(node, key)?
+    with(node, key, walk(child, step, in_sub, mut done)?)?
+}
+
+priv fn run(e: Node, step: Step) -> Node fails { Fault } {
+    let done = false
+    walk(e, step, false, mut done)?
+}
+
+priv fn visit(e: Node, step: Step, in_sub: bool, mut done: bool) -> Node fails { Fault } {
+    match step {
+        .Inward => push_inward(e)?,
+        .Attach { sub, terms } => if in_sub { e.clone() } else { attach(e, sub, terms)? },
+        .TakeSub(apply) => take_sub(e, apply, mut done)?,
+        .Fill(matches) => fill_one(e, matches)?,
+        .Rewrite { from, to } => {
+            if is_null(e) || text_of(e, "type") == "box" { return e.clone() }
+            do_sub(e, from, to)?
+        },
+        .Replace { from, to } => {
+            if is_null(e) || in_sub { return e.clone() }
+            if !same(e, from)? { return e.clone() }
+            if is_null(to) { fail Fault { message: REPLACE_TO_NULL.clone() } }
+            clean(to)
+        },
+        .RunSubs => {
+            if !has(e, "substitutions") { return e.clone() }
+            let node = without(e, "substitutions")
+            for s in items_of(e, "substitutions") {
+                node = replace(node, need(s, "from")?, need(s, "to")?, false)?
+            }
+            node
+        },
+    }
+}
+
+// ---- match.coffee
+
+/// `_pullSub`: removes and returns the first substitution that is not like `a-->a`.
+priv fn pull(mut e: Node) -> Option<Node> fails { Fault } {
+    if !has(e, "substitutions") { return .None }
+    let subs = items_of(e, "substitutions")
+    if subs.len() == 0 { fail Fault { message: "`substitutions` is empty" } }
+    let i: u64 = 0
+    while i + 1 < subs.len() && is_identity(subs[i])? { i += 1 }
+    if is_identity(subs[i])? {
+        e = without(e, "substitutions")
+        return .None
+    }
+    let rest: Vec<Node> = []
+    for j in i + 1..subs.len() { rest.push(subs[j].clone()) }
+    if rest.len() == 0 {
+        e = without(e, "substitutions")
+    } else {
+        e = with(e, "substitutions", .List(rest))?
+    }
+    .Some(subs[i].clone())
+}
+
+priv fn is_identity(sub: Node) -> bool fails { Fault } {
+    same(need(sub, "from")?, need(sub, "to")?)?
+}
+
+priv fn is_term_sub(sub: Node) -> bool fails { Fault } {
+    let from = need(sub, "from")?
+    is_term_type(text_of(from, "type"))
+}
+
+priv fn same_sub(a: Node, b: Node) -> bool fails { Fault } {
+    same(need(a, "from")?, need(b, "from")?)? && same(need(a, "to")?, need(b, "to")?)?
+}
+
+priv fn has_sub(subs: Vec<Node>, sub: Node) -> bool fails { Fault } {
+    for s in subs {
+        if same_sub(s, sub)? { return true }
+    }
+    false
+}
+
+priv fn attach(e: Node, sub: Node, terms: bool) -> Node fails { Fault } {
+    let t = text_of(e, "type")
+    let wanted = if terms { is_term_type(t) } else { is_sentence_atom(t) }
+    if !wanted { return e.clone() }
+    let subs = items_of(e, "substitutions")
+    // As in the original, a repeated substitution resets the list to just itself.
+    if has_sub(subs, sub)? { subs = [] }
+    subs.push(sub.clone())
+    with(e, "substitutions", .List(subs))?
+}
+
+priv fn add_sub(e: Node, sub: Node, terms: bool) -> Node fails { Fault } {
+    run(clean(e), .Attach { sub: clean(sub), terms: terms })?
+}
+
+priv fn push_inward(e: Node) -> Node fails { Fault } {
+    let t = text_of(e, "type")
+    if !has(e, "substitutions") || is_term_type(t) { return e.clone() }
+    let node = e.clone()
+    // The original never terminates on a sentence substitution that is already on an atom
+    // (`A[A-->B]`), because it re-attaches what it has just pulled. Such a substitution is as
+    // far in as it can go, so keep it; term substitutions have no terms here and drop out.
+    let kept: Vec<Node> = []
+    while pull(mut node)? is .Some(sub) {
+        let terms = is_term_sub(sub)?
+        if is_sentence_atom(t) && !terms {
+            if !has_sub(kept, sub)? { kept.push(sub.clone()) }
+        } else {
+            node = add_sub(node, sub, terms)?
+        }
+    }
+    if kept.len() > 0 { node = with(node, "substitutions", .List(kept))? }
+    node
+}
+
+priv fn move_inwards(e: Node) -> Node fails { Fault } { run(clean(e), .Inward)? }
+
+priv fn take_sub(e: Node, apply: bool, mut done: bool) -> Node fails { Fault } {
+    if !has(e, "substitutions") { return e.clone() }
+    let node = clean(e)
+    let .Some(sub) = pull(mut node)? else { return node }
+    done = true
+    let from = need(sub, "from")?
+    if !apply || !can_apply(node, from) { return node }
+    let to = clean(need(sub, "to")?)
+    if has(node, "substitutions") { to = with(to, "substitutions", need(node, "substitutions")?)? }
+    if has(node, "box") { to = with(to, "box", need(node, "box")?)? }
+    to
+}
+
+priv fn can_apply(e: Node, from: Node) -> bool {
+    if text_of(e, "type") != text_of(from, "type") { return false }
+    if has(e, "name") && has(from, "name") && text_of(e, "name") == text_of(from, "name") { return true }
+    has(e, "letter") && has(from, "letter") && text_of(e, "letter") == text_of(from, "letter")
+}
+
+/// `_applyOrSkipSubstitutions` with matching against `expression` as the process.
+priv fn search(e: Node, expression: Node, matches: Node) -> Option<Node> fails { Fault } {
+    let applied = run(e, .TakeSub(true))?
+    let applied_done = !contains_subs(applied)
+    if applied_done {
+        if find_plain(expression, applied, matches)? is .Some(m) { return .Some(m.clone()) }
+    }
+    let skipped = run(e, .TakeSub(false))?
+    let skipped_done = !contains_subs(skipped)
+    let differ = !same(applied, skipped)?
+    if skipped_done && differ {
+        if find_plain(expression, skipped, matches)? is .Some(m) { return .Some(m.clone()) }
+    }
+    if !applied_done {
+        if search(applied, expression, matches)? is .Some(m) { return .Some(m.clone()) }
+    }
+    if !skipped_done && differ { return search(skipped, expression, matches)? }
+    .None
+}
+
+/// `match.find`; `.None` is JavaScript's `false`.
+priv fn find(expression: Node, pattern: Node, matches: Node) -> Option<Node> fails { Fault } {
+    let found = if contains_subs(pattern) {
+        search(move_inwards(pattern)?, expression, matches)?
+    } else {
+        find_plain(expression, pattern, matches)?
+    }
+    let .Some(m) = found else { return .None }
+    let out: Vec<Member> = []
+    if m is .Object(members) {
+        for x in members { out.push(Member { key: x.key.clone(), value: clean(x.value) }) }
+    }
+    .Some(.Object(out))
+}
+
+priv fn fill_one(e: Node, matches: Node) -> Node fails { Fault } {
+    let .Some(name) = metavariable(e) else { return e.clone() }
+    if get(matches, name) is .Some(found) {
+        let node = clean(found)
+        if has(e, "substitutions") { node = with(node, "substitutions", need(e, "substitutions")?)? }
+        if has(e, "box") { node = with(node, "box", need(e, "box")?)? }
+        return node
+    }
+    e.clone()
+}
+
+/// `match.apply`. `raw` (the `noClone` option) keeps extraneous attributes.
+priv fn fill(pattern: Node, matches: Node, raw: bool) -> Node fails { Fault } {
+    let source = if raw { pattern.clone() } else { clean(pattern) }
+    run(source, .Fill(matches.clone()))?
+}
+
+// ---- substitute.coffee
+
+priv fn do_sub(e: Node, from: Node, to: Node) -> Node fails { Fault } {
+    if find_plain(e, from, .Null)? is .Some(m) { return fill(to, m, false)? }
+    e.clone()
+}
+
+priv fn replace(e: Node, from: Node, to: Node, raw: bool) -> Node fails { Fault } {
+    let source = if raw { e.clone() } else { clean(e) }
+    run(source, .Replace { from: from.clone(), to: to.clone() })?
+}
+
+/// `applySubstitutions`: null if a substitution like `[a-->null]` found something to replace.
+priv fn apply_substitutions(e: Node) -> Node fails { Fault } {
+    let result = try run(e, .RunSubs)
+    match result {
+        .Ok(n) => n.clone(),
+        .Err(f) => {
+            if f.message == REPLACE_TO_NULL { return .Null }
+            fail Fault { message: f.message.clone() }
+        },
+    }
+}
+
+priv fn is_instance(first: Node, second: Node, from: Node, to: Node) -> bool fails { Fault } {
+    if same(first, second)? { return true }
+    if parts_are_instances(first, second, from, to)? { return true }
+    parts_are_instances(do_sub(first, from, to)?, second, from, to)?
+}
+
+/// Compare lists pointwise. Treating lists as objects without attributes
+/// would allow a rule to change a predicate's terms without justification.
+priv fn parts_are_instances(first: Node, second: Node, from: Node, to: Node) -> bool fails { Fault } {
+    if is_null(first) || is_null(second) { fail Fault { message: "cannot read the parts of null" } }
+    if first is .List(xs) {
+        let .List(ys) = second else { return false }
+        if xs.len() != ys.len() { return false }
+        for i in 0..xs.len() {
+            if !is_instance(xs[i], ys[i], from, to)? { return false }
+        }
+        return true
+    }
+    if !(first is .Object(_)) || !(second is .Object(_)) { return same_scalar(first, second) }
+    for i in 0..attr_count() {
+        let key = ATTRS[i]
+        if has(first, key) || has(second, key) {
+            if !(has(first, key) && has(second, key)) { return false }
+            let a = need(first, key)?
+            let b = need(second, key)?
+            if a is .Text(_) {
+                if !same_scalar(a, b) { return false }
+            } else {
+                if !is_instance(a, b, from, to)? { return false }
+            }
+        }
+    }
+    true
+}

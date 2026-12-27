@@ -1,0 +1,83 @@
+namespace forms
+
+priv fn letter(name: str) -> str { "{\"type\":\"sentence_letter\",\"letter\":\"$name\"}" }
+
+priv fn node(kind: str, left: str, right: str) -> str {
+    "{\"type\":\"$kind\",\"left\":$left,\"right\":$right}"
+}
+
+priv fn var(name: str) -> str { "{\"type\":\"variable\",\"name\":\"$name\"}" }
+
+priv fn pred(name: str, term: str) -> str {
+    "{\"type\":\"predicate\",\"name\":\"$name\",\"termlist\":[$term]}"
+}
+
+priv fn quant(kind: str, v: str, body: str) -> str {
+    "{\"type\":\"$kind\",\"boundVariable\":${var(v)},\"left\":$body,\"right\":null}"
+}
+
+priv fn ask(method: str, args: str) -> str { dispatch("{\"method\":\"$method\",\"args\":[$args]}") }
+
+test "prenexNormalForm removes arrows and distributes" {
+    let e = node("arrow", letter("A"), letter("B"))
+    let want = node("or", "{\"type\":\"not\",\"left\":${letter("A")},\"right\":null}", letter("B"))
+    // Attribute order follows cloneExpression, so compare as trees.
+    let got = std.json.Value.parse(ask("prenexNormalForm", e))?
+    assert identical(got, std.json.Value.parse(want)?)
+    let pnf = ask("prenexNormalForm", node("or", letter("A"), node("and", letter("B"), letter("C"))))
+    assert ask("isPNF", pnf) == "true"
+}
+
+test "isPNF refuses a buried quantifier" {
+    let e = node("and", letter("A"), quant("existential_quantifier", "x", pred("F", var("x"))))
+    assert ask("isPNF", e) == "false"
+    assert ask("isPNF", ask("prenexNormalForm", e)) == "true"
+}
+
+test "renameVariables gives each quantifier its own variable" {
+    let q = quant("existential_quantifier", "x", pred("F", var("x")))
+    let want = node("and",
+        quant("existential_quantifier", "x1", pred("F", var("x1"))),
+        quant("existential_quantifier", "x2", pred("F", var("x2"))))
+    assert ask("renameVariables", node("and", q, q)) == want
+}
+
+test "equivalence ignores order but not quantifier order" {
+    let a = node("and", letter("A"), letter("B"))
+    let b = node("and", letter("B"), letter("A"))
+    assert ask("areExpressionsEquivalent", "$a,$b") == "true"
+    assert ask("areExpressionsEquivalent", "$a,${letter("A")}") == "false"
+    let body = "{\"type\":\"predicate\",\"name\":\"L\",\"termlist\":[${var("x")},${var("y")}]}"
+    let ae = quant("universal_quantifier", "x", quant("existential_quantifier", "y", body))
+    let ea = quant("existential_quantifier", "y", quant("universal_quantifier", "x", body))
+    assert ask("areExpressionsEquivalent", "$ae,$ae") == "true"
+    assert ask("areExpressionsEquivalent", "$ae,$ea") == "false"
+}
+
+test "redundancy and idle quantifiers go" {
+    let a = letter("A")
+    assert ask("eliminateRedundancyInPNF", node("or", a, a)) == "{\"type\":\"sentence_letter\",\"letter\":\"A\"}"
+    assert ask("removeQuantifiersThatBindNothing", quant("universal_quantifier", "x", a)) == a
+}
+
+test "juncts and variable order" {
+    let e = node("and", letter("A"), node("and", letter("B"), letter("C")))
+    assert ask("listJuncts", "$e,\"and\"") == "[${letter("A")},${letter("B")},${letter("C")}]"
+    let q = quant("universal_quantifier", "y", quant("universal_quantifier", "x", letter("A")))
+    assert ask("_getVariableOrder", q) == "[\"x\",\"y\"]"
+}
+
+test "failures come back as an error object" {
+    assert dispatch("nonsense").starts_with("{\"error\":\"invalid JSON request")
+    assert ask("nope", "") == "{\"error\":\"unknown method: nope\"}"
+    assert ask("rebuildExpression", "[],\"and\"").starts_with("{\"error\":\"rebuildExpression called")
+    assert ask("isPNF", "null").starts_with("{\"error\":")
+    assert ask("listJuncts", "{},\"and\"").starts_with("{\"error\":\"listJuncts called with type = and")
+}
+
+test "free variables are not metavariables in equivalence checks" {
+    let x = pred("F", var("x"))
+    let y = pred("F", var("y"))
+    assert ask("areExpressionsEquivalent", "$x,$y") == "false"
+    assert ask("isPNF", r#"{"type":"identity","termlist":[{"type":"variable","name":"x"},{"type":"name","name":"a"}]}"#) == "true"
+}

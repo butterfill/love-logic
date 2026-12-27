@@ -1,0 +1,189 @@
+namespace patterns
+
+/// A failure whose message is what the JavaScript caller sees.
+pub struct Fault {
+    pub message: str
+}
+
+pub struct Member {
+    pub key: str
+    pub value: Node
+}
+
+/// A JSON tree holding the original JavaScript AST, unknown attributes included.
+pub enum Node {
+    Null
+    Flag(bool)
+    Number(str)
+    Text(str)
+    List(Vec<Node>)
+    Object(Vec<Member>)
+}
+
+/// The attributes that make up an expression, in the order `util.coffee` visits them.
+const ATTRS: [str; 14] = ["substitutions", "from", "to", "box", "term", "boundVariable", "termlist", "left", "right", "type", "name", "letter", "value", ""]
+
+priv fn attr_count() -> u64 { 13 }
+
+priv fn from_json(v: std.json.Value) -> Node {
+    match v {
+        .Null => .Null,
+        .Bool(b) => .Flag(b),
+        .Number(n) => .Number(n.text.clone()),
+        .Str(s) => .Text(s.clone()),
+        .List(_) => {
+            let out: Vec<Node> = []
+            for i in 0..v.len() {
+                if v.at_view(i) is .Some(item) { out.push(from_json(item)) }
+            }
+            .List(out)
+        },
+        .Object { keys, values } => {
+            let out: Vec<Member> = []
+            for i in 0..v.len() {
+                out.push(Member { key: keys.get(i).clone(), value: from_json(values.get(i)) })
+            }
+            .Object(out)
+        },
+    }
+}
+
+priv fn write_json(n: Node, mut out: std.bytes.Bytes) {
+    match n {
+        .Null => out.push_str("null"),
+        .Flag(b) => out.push_str(if b { "true" } else { "false" }),
+        .Number(s) => out.push_str(s),
+        .Text(s) => std.json.push_str(mut out, s),
+        .List(items) => {
+            out.push_str("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push_str(",") }
+                write_json(items[i], mut out)
+            }
+            out.push_str("]")
+        },
+        .Object(members) => {
+            out.push_str("{")
+            for i in 0..members.len() {
+                if i > 0 { out.push_str(",") }
+                std.json.push_str(mut out, members[i].key)
+                out.push_str(":")
+                write_json(members[i].value, mut out)
+            }
+            out.push_str("}")
+        },
+    }
+}
+
+/// JavaScript's `key of n`: the attribute is there, though it may be null.
+priv fn get(n: Node, key: str) -> Option<view Node> from { n } {
+    match n {
+        .Object(members) => {
+            for i in 0..members.len() {
+                if members[i].key == key { return .Some(members[i].value) }
+            }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn is_null(n: Node) -> bool { n is .Null }
+
+/// CoffeeScript's `n[key]?`: there and not null.
+priv fn has(n: Node, key: str) -> bool {
+    if get(n, key) is .Some(v) { !is_null(v) } else { false }
+}
+
+/// A copy of the attribute, or a fault where JavaScript would have met `undefined`.
+priv fn need(n: Node, key: str) -> Node fails { Fault } {
+    if get(n, key) is .Some(v) { return v.to_owned() }
+    fail Fault { message: "missing `$key`" }
+}
+
+priv fn text_of(n: Node, key: str) -> str {
+    if get(n, key) is .Some(v) {
+        if v is .Text(s) { return s.clone() }
+    }
+    ""
+}
+
+priv fn items_of(n: Node, key: str) -> Vec<Node> {
+    if get(n, key) is .Some(v) {
+        if v is .List(items) { return items.clone() }
+    }
+    []
+}
+
+priv fn with(n: Node, key: str, move value: Node) -> Node fails { Fault } {
+    match n {
+        .Object(members) => {
+            let out: Vec<Member> = members.clone()
+            for i in 0..out.len() {
+                if out[i].key == key {
+                    out[i].value = value
+                    return .Object(out)
+                }
+            }
+            out.push(Member { key: key.clone(), value: value })
+            .Object(out)
+        },
+        _ => fail Fault { message: "cannot set `$key` on something that is not an expression" },
+    }
+}
+
+priv fn without(n: Node, key: str) -> Node {
+    match n {
+        .Object(members) => {
+            let out: Vec<Member> = []
+            for m in members {
+                if m.key != key { out.push(m.clone()) }
+            }
+            .Object(out)
+        },
+        _ => n.clone(),
+    }
+}
+
+/// `util.cloneExpression`: a copy without extraneous attributes such as `location`.
+priv fn clean(n: Node) -> Node {
+    match n {
+        .List(items) => {
+            let out: Vec<Node> = []
+            for x in items { out.push(clean(x)) }
+            .List(out)
+        },
+        .Object(_) => {
+            let out: Vec<Member> = []
+            for i in 0..attr_count() {
+                if get(n, ATTRS[i]) is .Some(v) {
+                    out.push(Member { key: ATTRS[i].clone(), value: clean(v) })
+                }
+            }
+            .Object(out)
+        },
+        _ => n.clone(),
+    }
+}
+
+/// `util.expressionContainsSubstitutions`.
+priv fn contains_subs(n: Node) -> bool {
+    if has(n, "substitutions") { return true }
+    match n {
+        .List(items) => {
+            for x in items {
+                if contains_subs(x) { return true }
+            }
+            false
+        },
+        .Object(_) => {
+            for i in 0..attr_count() {
+                if get(n, ATTRS[i]) is .Some(v) {
+                    if contains_subs(v) { return true }
+                }
+            }
+            false
+        },
+        _ => false,
+    }
+}

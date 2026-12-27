@@ -1,0 +1,120 @@
+namespace patterns
+
+// The built-in rewrite rules, one `name : from : to` per line, in prefix notation:
+// `all`/`exists` bind τ, `same` is `τ=τ`, and any other word is an expression variable.
+
+const PNF_RULES: str = """
+    replace_arrow : arrow φ ψ : or not φ ψ
+    replace_double_arrow : double_arrow φ ψ : and or φ not ψ or not φ ψ
+    demorgan1 : not and φ ψ : or not φ not ψ
+    demorgan2 : not or φ ψ : and not φ not ψ
+    dbl_neg : not not φ : φ
+    not_all : not all φ : exists not φ
+    not_exists : not exists φ : all not φ
+    cnf_left : or φ1 and φ2 φ3 : and or φ1 φ2 or φ1 φ3
+    cnf_right : or and φ2 φ3 φ1 : and or φ2 φ1 or φ3 φ1
+    all_and_left : and φ all ψ : all and φ ψ
+    all_and_right : and all ψ φ : all and ψ φ
+    all_or_left : or φ all ψ : all or φ ψ
+    all_or_right : or all ψ φ : all or ψ φ
+    exists_and_left : and φ exists ψ : exists and φ ψ
+    exists_and_right : and exists ψ φ : exists and ψ φ
+    exists_or_left : or φ exists ψ : exists or φ ψ
+    exists_or_right : or exists ψ φ : exists or ψ φ
+    """
+
+const REDUNDANCY_RULES: str = """
+    identity : same : true
+    not_true : not true : false
+    not_false : not false : true
+    or_duplicate : or φ φ : φ
+    or_duplicate_left : or φ or φ ψ : or φ ψ
+    or_duplicate_right : or or ψ φ φ : or ψ φ
+    and_duplicate : and φ φ : φ
+    and_duplicate_left : and φ and φ ψ : and φ ψ
+    and_duplicate_right : and and ψ φ φ : and ψ φ
+    false_or : or false φ : φ
+    true_or : or true φ : true
+    false_and : and false φ : false
+    true_and : and true φ : φ
+    contradiction_and : and φ not φ : false
+    contradiction_and_left : and φ and not φ ψ : false
+    contradiction_and_right : and and ψ φ not φ : false
+    taut_or : or φ not φ : true
+    taut_and_left : or φ or not φ ψ : true
+    taut_and_right : or or ψ φ not φ : true
+    """
+
+/// The table as the original exports it: `{name: {from, to}}`.
+priv fn rule_table(source: str) -> Node fails { Fault } {
+    let table: Vec<Member> = []
+    for line in source.lines() {
+        if line.trim().len() > 0 {
+            let parts = line.split(":")
+            if parts.len() != 3 { fail Fault { message: "malformed rule: $line" } }
+            let sides: Vec<Member> = []
+            sides.push(member("from", parse_prefix(parts[1])?))
+            sides.push(member("to", parse_prefix(parts[2])?))
+            table.push(member(parts[0].trim(), .Object(sides)))
+        }
+    }
+    .Object(table)
+}
+
+priv fn member(key: str, move value: Node) -> Member {
+    Member { key: key.clone(), value: value }
+}
+
+priv fn parse_prefix(source: str) -> Node fails { Fault } {
+    let at: u64 = 0
+    let words = source.trim().split(" ")
+    let tree = parse_words(words, mut at)?
+    if at != words.len() { fail Fault { message: "malformed rule side: $source" } }
+    tree
+}
+
+priv fn parse_words(words: Vec<str>, mut at: u64) -> Node fails { Fault } {
+    if at >= words.len() { fail Fault { message: "malformed rule: too short" } }
+    let word = words[at].clone()
+    at += 1
+    let out: Vec<Member> = []
+    if word == "same" {
+        out.push(member("type", .Text("identity")))
+        out.push(member("termlist", .List([tau(), tau()])))
+        return .Object(out)
+    }
+    if word == "and" || word == "or" || word == "arrow" || word == "double_arrow" {
+        out.push(member("type", .Text(word)))
+        out.push(member("left", parse_words(words, mut at)?))
+        out.push(member("right", parse_words(words, mut at)?))
+        return .Object(out)
+    }
+    if word == "not" {
+        out.push(member("type", .Text(word)))
+        out.push(member("left", parse_words(words, mut at)?))
+        out.push(member("right", .Null))
+        return .Object(out)
+    }
+    if word == "all" || word == "exists" {
+        let kind = if word == "all" { "universal_quantifier" } else { "existential_quantifier" }
+        out.push(member("type", .Text(kind.clone())))
+        out.push(member("boundVariable", tau()))
+        out.push(member("left", parse_words(words, mut at)?))
+        out.push(member("right", .Null))
+        return .Object(out)
+    }
+    if word == "true" || word == "false" {
+        out.push(member("type", .Text("value")))
+        out.push(member("value", .Flag(word == "true")))
+    } else {
+        out.push(member("type", .Text("expression_variable")))
+        out.push(member("letter", .Text(word)))
+    }
+    out.push(member("left", .Null))
+    out.push(member("right", .Null))
+    .Object(out)
+}
+
+priv fn tau() -> Node {
+    .Object([member("type", .Text("term_metavariable")), member("name", .Text("τ"))])
+}

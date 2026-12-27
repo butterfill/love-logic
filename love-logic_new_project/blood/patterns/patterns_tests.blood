@@ -1,0 +1,83 @@
+namespace patterns
+
+// Requests go through `dispatch`, as they do from JavaScript. `parity.cjs` covers far more cases.
+
+priv fn letter(name: str) -> str { "{\"type\":\"sentence_letter\",\"letter\":\"$name\"}" }
+
+priv fn phi() -> str { "{\"type\":\"expression_variable\",\"letter\":\"φ\"}" }
+
+priv fn name_of(name: str) -> str { "{\"type\":\"name\",\"name\":\"$name\"}" }
+
+priv fn negate(e: str) -> str { "{\"type\":\"not\",\"left\":$e}" }
+
+priv fn equals(a: str, b: str, extra: str) -> str {
+    "{$extra\"termlist\":[$a,$b],\"type\":\"identity\"}"
+}
+
+priv fn a_to(to: str) -> str {
+    let a = name_of("a")
+    "\"substitutions\":[{\"type\":\"substitution\",\"from\":$a,\"to\":$to}],"
+}
+
+priv fn ask(method: str, args: str) -> str { dispatch("{\"method\":\"$method\",\"args\":[$args]}") }
+
+test "find binds metavariables, or answers false" {
+    let a = letter("A")
+    let double = negate(negate(phi()))
+    let hit = negate(negate(a))
+    let miss = negate(a)
+    let bound = ask("match.find", "$hit,$double")
+    assert bound == "{\"φ\":{\"type\":\"sentence_letter\",\"letter\":\"A\"}}"
+    assert ask("match.find", "$miss,$double") == "false"
+}
+
+test "find applies a substitution to only some terms" {
+    let a = name_of("a")
+    let b = name_of("b")
+    let c = name_of("c")
+    let pattern = equals(a, a, a_to(b))
+    let mixed = equals(a, b, "")
+    let wrong = equals(a, c, "")
+    assert ask("match.find", "$mixed,$pattern") == "{}"
+    assert ask("match.find", "$wrong,$pattern") == "false"
+}
+
+test "find ends when a sentence substitution is already on an atom" {
+    let a = letter("A")
+    let b = letter("B")
+    let pattern = "{\"type\":\"sentence_letter\",\"letter\":\"A\",\"substitutions\":[{\"type\":\"substitution\",\"from\":$a,\"to\":$b}]}"
+    assert ask("match.find", "$a,$pattern") == "{}"
+    assert ask("match.find", "$b,$pattern") == "{}"
+}
+
+test "doSub rewrites, and leaves other expressions alone" {
+    let a = letter("A")
+    let from = negate(negate(phi()))
+    let to = phi()
+    let double = negate(negate(a))
+    let rule = "{\"from\":$from,\"to\":$to}"
+    assert ask("substitute.doSub", "$double,$rule") == ask("match.apply", "$a,{}")
+    assert ask("substitute.doSub", "$a,$rule") == a
+}
+
+test "replacing with null is an error, which applySubstitutions turns into null" {
+    let a = name_of("a")
+    let b = name_of("b")
+    let plain = equals(a, b, "")
+    let rule = "{\"from\":$a,\"to\":null}"
+    assert ask("substitute.replace", "$plain,$rule") == "{\"error\":\"_internal: replace to null\"}"
+    let e = equals(a, b, a_to("null"))
+    assert ask("substitute.applySubstitutions", e) == "null"
+}
+
+test "the built-in rules parse" {
+    assert rule_table(PNF_RULES)? is .Object(_)
+    assert ask("substitute.subsForPNF", "").contains("\"exists_or_right\"")
+    assert ask("substitute.subs_eliminate_redundancy", "").contains("\"taut_and_right\"")
+}
+
+test "bad requests are errors" {
+    assert dispatch("{").starts_with("{\"error\":")
+    assert ask("match.nope", "") == "{\"error\":\"unknown method: match.nope\"}"
+    assert ask("substitute.doSub", "null,{}") == "{\"error\":\"missing `from`\"}"
+}
