@@ -78,7 +78,15 @@ describe "the verify module:", ->
       expect(premises.length).to.equal(0)
       expect(premises).to.deep.equal([])
       
-    it "treats [a] as a premise"
+    it "treats [a] as a premise", ->
+      proof = _parse '''
+        | [a]
+        | A
+        |---
+        | A       // reit 2
+      '''
+      premises = proof.getPremises()
+      expect((util.expressionToString(p) for p in premises)).to.deep.equal(['[a]', 'A'])
   describe "`._linesCitedAreOk`", ->
     it "(preliminary to tests) confirms correct citations", ->
       proofText = '''
@@ -98,7 +106,17 @@ describe "the verify module:", ->
         aLine = proof.getLine(n)
         expect(verify._linesCitedAreOk(aLine)).to.be.true
 
-    it "objects when you cite a line from a closed subproof"
+    it "objects when you cite a line from a closed subproof", ->
+        proof = _parse '''
+          1. | A
+          2. |---
+          3. | | B
+          4. | |---
+          5. | | A          // reit 1
+          6. | B            // reit 3
+        '''
+        expect(verify._linesCitedAreOk(proof.getLine(5))).to.be.true
+        expect(verify._linesCitedAreOk(proof.getLine(6))).not.to.be.true
     it "objects when you cite a subproof from a closed subproof", ->
         proof = _parse '''
           1. | (A->B)&(B->C)

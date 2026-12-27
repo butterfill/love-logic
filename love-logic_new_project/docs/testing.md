@@ -55,5 +55,6 @@ Scope today
 
 Extending the suite
 - Follow the existing pattern of requiring the CoffeeScript sources and using `chai.assert`/`expect`.
+- Every test should have a body: Mocha reports a title on its own as pending.
 - Prefer focused unit tests that exercise one responsibility per example. When adding new modules, create a corresponding `test.<module>.coffee`.
 - Add regression tests for bug fixes—especially around edge cases—to raise our confidence in the growing parser and dialect surface.

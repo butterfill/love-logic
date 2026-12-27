@@ -153,19 +153,21 @@ checkBranchingRules = (theProof) ->
     test = checkBranchingRules(b)
     return false if test is false
   
-  ruleSet = branches[0].getFirstLine()?.rulesChecked?[0]?.rule.ruleSet
-  unless ruleSet?
-    throw new Error "Could not get ruleSet at line #{branches[0].getFirstLine()?.number}."
+  notABranchingRule = (line) ->
+    # (`line` may be null, or a block.)
+    line?.status?.addMessage("you do not seem to be using a branching rule correctly on this line")
+    line?.status?.verified = false
+    return false
+  
+  firstLine = branches[0].getFirstLine()
+  ruleSet = firstLine?.rulesChecked?[0]?.rule.ruleSet
+  return notABranchingRule(firstLine) unless ruleSet?
   rulesUsed = []
   for b in branches
     line = b.getFirstLine()
     # console.log "at line #{line?.number}."
     rule = line?.rulesChecked?[0].rule
-    unless rule? 
-      line.status.addMessage("you do not seem to be using a branching rule correctly on this line")
-      # console.log "you do not seem to be using a branching rule correctly on line #{line.type} #{line.number}, (#{line.sentenceText})"
-      line.status.verified = false
-      return false
+    return notABranchingRule(line) unless rule?
     if rule in rulesUsed
       # You cannot use the same rule twice in branching ...
       # ... provided there is more than one rule.
@@ -189,7 +191,7 @@ checkBranchingRules = (theProof) ->
           return false
     if rule.ruleSet isnt ruleSet
       line.status.verified = false
-      line.status.addMessage("you cannot combine different rules from in branching")
+      line.status.addMessage("you cannot combine different rules in branching")
       return false
     rulesUsed.push(rule)
   if rulesUsed.length < ruleSet.length
@@ -210,7 +212,8 @@ checkBranchingRules = (theProof) ->
 # to be ticked; but one containing ‘not A’ does not need 
 # to be ticked.
 lineNeedsToBeTicked = (line) ->
-  return false unless line.sentence?
+  sentence = line.sentence
+  return false unless sentence?
   # a=b needs ticking:
   return true if sentence.type is 'identity'
   # If sentence.left? is false, we have a predicate or sentence letter
@@ -229,6 +232,7 @@ exports.lineNeedsToBeTicked = lineNeedsToBeTicked
 canLineBeTicked = (line) ->
   theRules = dialectManager.getTreeRules()
   sentence = line.sentence
+  return false unless sentence?
   # console.log "tickChecker: #{sentence.type}"
   tickChecker = theRules.getTickChecker(sentence)
   return tickChecker.checkIsDecomposedInEveryNonClosedBranch(line)
@@ -265,6 +269,10 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
   #   return theLine.status.verified
 
   theLine.status.verificationAttempted = true
+  # Forget the results of any earlier attempt to verify this line
+  # (otherwise verifying a proof twice would duplicate the messages).
+  theLine.status.resetMessages()
+  delete theLine.rulesChecked
   
   # Blank lines, comments, dividers are fine; we don't need to check those.
   # (Here we assume that the only thing we do check are things of `.type` `line`.)
