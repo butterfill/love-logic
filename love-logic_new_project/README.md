@@ -13,10 +13,31 @@ universal :
 
 This code has been used for more than 10 years by thousands of students in over a million exercises.
 
+## Blood engine
+
+For new zoxiy clients, use the [modern API](types/modern.d.ts). Each instance selects a
+dialect and accepts plain expressions or text. Proof checking returns structured results.
+
+```js
+import { createLogic } from '@butterfill/awfol/modern';
+
+const logic = createLogic('lpl');
+const ast = logic.parse('all x F(x)');
+const world = { domain: [1], predicates: { F: [[1]] } };
+console.log(logic.evaluate(ast, world)); // true
+console.log(logic.checkProof('1. A\n2. A // reit 1').valid); // true
+```
+
+The root import and `@butterfill/awfol/compat` share the existing decorated API and
+its global dialect setting. Existing proof and browser imports remain available.
+See the [engine guide](blood/README.md) for build instructions, tests, retained
+CoffeeScript components and behavior changes.
+
 ## Prerequisites
 
 - Node.js 22.x
 - npm 10+
+- For building from source, Blood 0.0.25, Clang 16+ and wasm-ld
 
 ## Install
 
@@ -37,6 +58,7 @@ Build the package and browser artifacts:
 
 This produces:
 
+- `dist/modern.mjs`
 - `dist/index.mjs`
 - `dist/proofs.mjs`
 - `dist/browser.mjs`
