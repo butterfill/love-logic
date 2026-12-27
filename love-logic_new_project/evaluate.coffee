@@ -54,12 +54,11 @@ Evaluator::evaluate = (sentence) ->
     return (not @evaluate(sentence.left)) or @evaluate(sentence.right)
   
   if sentence.type is 'double_arrow'
-    # (Compare truth values because a sentence letter the world doesn’t mention is
-    # `undefined`, which counts as false.)
-    return (not @evaluate(sentence.left)) is (not @evaluate(sentence.right))
+    return @evaluate(sentence.left) is @evaluate(sentence.right)
   
   if sentence.type is 'sentence_letter'
-    return @world[sentence.letter]
+    # A missing letter is false, including when returned directly by and/or.
+    return Boolean(@world[sentence.letter])
   
   if sentence.type is 'predicate' or sentence.type is 'identity'
     values = @instantiate_terms(sentence.termlist)

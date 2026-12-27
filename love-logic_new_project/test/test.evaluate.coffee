@@ -193,6 +193,10 @@ describe 'evaluate.evaluate', ->
     expect(evaluate('R(a)', world)).to.be.true
     expect(evaluate('R(a,b)', world)).to.be.false
 
+  it "returns a boolean for unlisted sentence letters", ->
+    for sentence in ['B', 'A and B', 'B or B', 'A arrow B']
+      expect(evaluate(sentence, {A:true})).to.equal(false)
+
   it "should treat a sentence letter which is not in the world as false in `↔`", ->
     expect(evaluate('A ↔ B', {A:false})).to.be.true
     expect(evaluate('A ↔ B', {A:true})).to.be.false
