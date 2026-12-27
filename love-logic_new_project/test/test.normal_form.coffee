@@ -676,6 +676,15 @@ describe "normalForm", ->
       expect( normalForm.isVariableFree('x',e) ).to.be.false
   
   
+  describe "quantifiers which bind metavariables", ->
+    it "are not removed as if they bound nothing", ->
+      e = fol.parse 'all τ F(τ)'
+      expect(normalForm.isVariableFree('τ', e.left)).to.be.true
+      expect(util.areIdenticalExpressions(normalForm.convertToPNFsimplifyAndSort(e), e)).to.be.true
+      expect(normalForm.areExpressionsEquivalent(e, fol.parse('exists τ F(τ)'))).to.be.false
+    it "(a name is not a free variable)", ->
+      expect(normalForm.isVariableFree('a', fol.parse('F(a)'))).to.be.false
+
   describe "removeQuantifiersThatBindNothing", ->
     it "should remove a single quantifier", ->
       e = fol.parse "exists x A"

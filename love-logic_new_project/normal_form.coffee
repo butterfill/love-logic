@@ -463,7 +463,8 @@ exports.eliminateRedundancyInPNF = eliminateRedundancyInPNF
 # Returns `true` if the variable named `variableName` occurs free in `expression`.
 isVariableFree = (variableName, expression) ->
   if expression.termlist?
-    termNames = (t.name for t in expression.termlist when t.type is 'variable')
+    # (Names are never variables, but a quantifier can bind a metavariable, as in `all τ F(τ)`.)
+    termNames = (t.name for t in expression.termlist when t.type not in ['name', 'name_hat'])
     return true if variableName in termNames
   if expression.boundVariable?
     if expression.boundVariable.name is variableName
