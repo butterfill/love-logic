@@ -1,3 +1,3 @@
-import { proof, parseProof } from './index.js';
+import { proof, parseProof, tree } from './index.js';
 
-export { proof, parseProof };
+export { proof, parseProof, tree };

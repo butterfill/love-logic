@@ -15,6 +15,8 @@ Guides
   - ./normal_form.md
 - Proofs (Fitch): Parse and verify proofs, including subproofs, dialect example, and quantified rules
   - ./proofs.md
+- Tree proofs: Create, check and store tree proofs
+  - ./tree_proofs.md
 - Parsers and Dialects: Grammar files, regeneration with jison, and quick parse doctest
   - ./parsers.md
 - Substitutions and Matching: Patterns, matches, and substitutions with examples

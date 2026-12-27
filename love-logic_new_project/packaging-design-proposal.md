@@ -45,6 +45,10 @@ The existing `love-logic-server` application uses a relatively small and coheren
   - `.listErrorMessages()`
   - `.getLine(...)`
   - `.toString(...)`
+- tree proofs (missed when this proposal was first written, so left out of version 1.1.0; added in 1.2.0):
+  - `tree.makeTreeProof(...)`
+  - `tree.decorateTreeProof(...)`
+  - `tree.areDistinctProofs(...)`
 
 This is the right basis for the new public API. The proposal below treats those capabilities as first-class and avoids exposing the entire internal module graph.
 
@@ -192,7 +196,7 @@ This must be retained.
 
 Generate a standalone browser bundle that:
 
-- contains the same runtime behavior as the current browserified artifact
+- contains the same runtime behavior as the current browserified artifact, except that `tree` does not include functions for displaying and editing tree proofs
 - exposes globals on `window`
 - does not require a bundler
 
@@ -200,13 +204,14 @@ Proposed globals:
 
 - `window.fol`
 - `window.proof`
+- `window.tree`
 - `window.loveLogic`
 
 Where:
 
 - `window.fol` matches the current style and should be preserved
 - `window.proof` matches the current style and should be preserved
-- `window.loveLogic` is a new convenience namespace containing `{ fol, proof, symbols }`
+- `window.loveLogic` is a new convenience namespace containing `{ fol, proof, tree, symbols }`
 
 ### Compatibility position
 

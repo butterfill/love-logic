@@ -1,6 +1,7 @@
 export {
   fol,
   proof,
+  tree,
   symbols,
   parse,
   parseUsingSystemParser,

@@ -128,6 +128,8 @@ anythingOtherThanABranchOccursAfterABranch = (proof) ->
       return true
   return false
 
+exports.anythingOtherThanABranchOccursAfterABranch = anythingOtherThanABranchOccursAfterABranch
+
 checkTicksAreCorrect = (proof) ->
   walker = 
     visit : (item) ->

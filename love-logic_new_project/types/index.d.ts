@@ -137,8 +137,72 @@ export interface ProofApi {
   parse(text: string, options?: unknown): Proof | string;
 }
 
+/**
+ * A tree proof as plain data. Use this for storing tree proofs.
+ * Students' answers are stored in this format, so it must not change.
+ */
+export interface BareTreeProof {
+  proofText: string;
+  id?: string;
+  depth?: number;
+  children: BareTreeProof[];
+}
+
+/**
+ * A node of a tree proof: some lines, plus the branches which start where they end.
+ */
+export interface TreeProof {
+  proofText: string;
+  id: string;
+  depth: number;
+  children: TreeProof[];
+  parent?: TreeProof;
+  /** Add a branch below this node. Returns the new node. */
+  addChild(proofText: string): TreeProof;
+  /** Add a branch alongside this node. Returns the new node. Throws at the root. */
+  addSib(proofText: string): TreeProof;
+  /** The children of this node's parent, including this node. */
+  getSibs(): TreeProof[];
+  /** Remove this node. Returns its parent. Throws at the root. */
+  remove(): TreeProof;
+  setProofText(proofText: string): TreeProof;
+  clear(): TreeProof;
+  /** Call `fn` on every node, children first. */
+  walk(fn: (node: TreeProof) => unknown): void;
+  getNodeLocator(): Record<string, TreeProof>;
+  toBareTreeProof(): BareTreeProof;
+  getFirstLineNumber(): number;
+  getLastLineNumber(): number;
+  /** The proof as text, with branches written as subproofs. */
+  toSequent(): string;
+  /** The parsed proof, or an error message string when it cannot be parsed. */
+  toProofObject(): Proof | string;
+  /** Requires a dialect with rules for trees: `lpl` or `logicbook`. */
+  verify(): { isCorrect: boolean; errorMessages: string };
+  /** A new tree proof using the current dialect's symbols, or an error message string. */
+  convertToSymbols(): TreeProof | string;
+  areAllBranchesClosed(): boolean;
+  areAllBranchesClosedOrOpen(): boolean;
+  hasOpenBranch(): boolean;
+  getPremises(): DecoratedExpression[];
+}
+
+export interface TreeApi {
+  /** Create a tree proof with one node. */
+  makeTreeProof(proofText: string): TreeProof;
+  /** Add methods to a bare tree proof. Modifies its argument in place and returns it. */
+  decorateTreeProof(treeProof: BareTreeProof): TreeProof;
+  /** Create a tree proof from text with branches written as subproofs. */
+  fromSequent(text: string): TreeProof | string;
+  /** Convert a proof which was parsed with `{treeProof: true}`. */
+  convertProofToTreeProof(proof: Proof): TreeProof;
+  /** Does not modify its arguments. */
+  areDistinctProofs(first?: BareTreeProof | null, second?: BareTreeProof | null): boolean;
+}
+
 export declare const fol: FolApi;
 export declare const proof: ProofApi;
+export declare const tree: TreeApi;
 export declare const symbols: Record<string, Symbols>;
 
 export declare function parse(text: string, parser?: unknown): DecoratedExpression;

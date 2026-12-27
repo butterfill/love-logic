@@ -18,6 +18,7 @@ The package exposes:
 
 - a main `fol` API
 - a main `proof` API
+- a `tree` API for tree proofs
 - static symbol tables via `symbols`
 
 ## Package names and entrypoints
@@ -41,7 +42,7 @@ Standalone browser artifact:
 Normal ESM use:
 
 ```js
-import { fol, proof, symbols } from '@butterfill/awfol';
+import { fol, proof, tree, symbols } from '@butterfill/awfol';
 ```
 
 Convenience named exports:
@@ -286,6 +287,18 @@ And status-like data:
 - `line.number`
 - `line.sentence`
 
+## `tree`
+
+For tree proofs (truth trees). Requires the dialect `logicbook` or `lpl`.
+
+- `tree.makeTreeProof(text)`: a tree proof with one node; add branches with `.addChild(text)` and `.addSib(text)`
+- `tree.decorateTreeProof(stored)`: adds methods to a stored tree proof, in place
+- `tree.fromSequent(text)`: returns a string if the text cannot be parsed
+- `tree.convertProofToTreeProof(proof)`
+- `tree.areDistinctProofs(first, second)`
+
+Common methods are `.verify()`, which returns `{ isCorrect, errorMessages }` (unlike `theProof.verify()`, which returns a boolean), and `.toBareTreeProof()`, which returns plain data for storage. There is nothing for displaying tree proofs. See `docs/tree_proofs.md`.
+
 ## `symbols`
 
 `symbols` is a collection of symbol tables:
@@ -486,10 +499,9 @@ Install:
 npm install @butterfill/awfol
 ```
 
-Publish from this repo:
+Publish from this repo (this runs `npm run test:all` first):
 
 ```bash
-npm run test:all
 npm publish
 ```
 
@@ -507,6 +519,8 @@ From `love-logic_new_project/`:
 If an agent changes packaging, entrypoints, or browser outputs, it should run at least:
 
 - `npm run test:package`
+
+Do not remove anything from the public API because it looks unused: applications such as `love-logic-server` use it. `tree` was once left out of the package for this reason. The complete list is in `test-package/public-api.test.mjs`; the format returned by `.toBareTreeProof()` is also fixed, because students' answers are stored in it.
 
 If an agent changes runtime behavior, it should run:
 
