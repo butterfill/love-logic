@@ -1,7 +1,7 @@
 // What the package promises to the applications which use it.
 //
-// If a test here fails because something is missing, do not just update the list: 
-// `love-logic-server` may need it.  (`tree` was once left out of the package because 
+// If a test here fails because something is missing, do not just update the list:
+// `love-logic-server` may need it.  (`tree` was once left out of the package because
 // nothing else in this library uses it.)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

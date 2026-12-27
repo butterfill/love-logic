@@ -1,5 +1,5 @@
 # NB: Kept for reference only.  The parts of this module which do not involve displaying
-# tree proofs are now in `love-logic_new_project/proofs/tree_proof.coffee`, which is 
+# tree proofs are now in `love-logic_new_project/proofs/tree_proof.coffee`, which is
 # part of the package.  Make any changes there.
 #
 # This module is made global as `tree` in `awfol.browserifyme.coffee`

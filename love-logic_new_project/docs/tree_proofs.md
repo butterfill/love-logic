@@ -6,9 +6,9 @@
 import { fol, tree } from '@butterfill/awfol';
 ```
 
-Import `fol` and `tree` from the same place, as above. Each of the package's entry points (`.`, `./proofs`, `./browser`) has its own current dialect.
+Import `fol` and `tree` from the same place, as above. Each entry point has its own current dialect. The `./proofs` entry point uses the default `lpl` and does not export `fol`. To select `logicbook`, import both names from the package root or from `./browser`.
 
-Checking a tree proof requires a dialect with rules for trees: `logicbook` or `lpl`.
+With any dialect other than `logicbook` or `lpl`, `verify()` returns `isCorrect: false` and a message explaining that tree rules are required.
 
 ## Create and check
 
@@ -51,6 +51,8 @@ console.log "correct: #{restored.verify().isCorrect}"  #=> correct: true
 ## Convert to and from text
 
 `toSequent` writes a tree proof as text, with branches as subproofs; `tree.fromSequent` does the reverse. `convertToSymbols` returns a new tree proof using the symbols of the current dialect. Like `proof.parse`, `fromSequent` and `convertToSymbols` return a string (an error message) if the text cannot be parsed.
+
+Once a node branches, any further lines must belong to its branches. `fromSequent` returns an error message if the text resumes at the parent level.
 
 ## Display
 

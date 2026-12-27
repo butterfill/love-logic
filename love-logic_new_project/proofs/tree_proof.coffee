@@ -1,10 +1,10 @@
 # Tree proofs (also called truth trees or semantic tableaux).
 #
 # NB: This is part of the public API of the package, where it is exported as `tree`.
-# Nothing else in this library uses it, but `love-logic-server` depends on it for 
+# Nothing else in this library uses it, but `love-logic-server` depends on it for
 # creating, checking and storing answers to tree exercises.  Do not remove it.
 #
-# This module is about the proofs only: it must not depend on a browser.  How to 
+# This module is about the proofs only: it must not depend on a browser.  How to
 # display and edit tree proofs is up to the application.  (There used to be a version
 # which did this too: see `ui_components/tree_proof/tree.coffee`.)
 #
@@ -26,6 +26,8 @@
 _ = require 'lodash'
 
 proof = require './proof'
+{anythingOtherThanABranchOccursAfterABranch} = require './add_verification'
+dialectManager = require '../dialect_manager/dialectManager'
 
 
 # Add methods to `treeProof` and all the nodes below it.
@@ -47,7 +49,7 @@ makeTreeProof = (rootProofText) ->
 exports.makeTreeProof = makeTreeProof
 
 
-# The root has the id `r`, its first child is `r.c0`, the second child 
+# The root has the id `r`, its first child is `r.c0`, the second child
 # of its first child is `r.c0.c1`, and so on.
 setIdsAndDepths = (node, id='r', depth=0) ->
   node.id = id
@@ -56,54 +58,60 @@ setIdsAndDepths = (node, id='r', depth=0) ->
   return undefined
 
 
-treeProofMethods = 
+treeProofMethods =
 
   # Add a branch below this node.  Returns the new node.
   addChild : (childProofText) ->
     child = decorateTreeProof {proofText:childProofText.trim(), children:[]}, @
     @children.push(child)
-    setIdsAndDepths(@, @id, @depth)
+    setIdsAndDepths(child, "#{@id}.c#{@children.length - 1}", @depth + 1)
     return child
-  
+
   # Add a branch alongside this node.  Returns the new node.
   addSib : (sibProofText) ->
     throw new Error "You cannot add a sibling to the root of a tree proof." unless @parent?
     return @parent.addChild(sibProofText)
-  
+
   # All the children of this node’s parent (so this node is included).
   getSibs : () ->
     return [@] unless @parent?
     return @parent.children
-  
+
   # Returns the parent of the node removed.
   remove : () ->
     throw new Error "You cannot remove the root of a tree proof." unless @parent?
-    idx = @parent.children.indexOf(@)
-    @parent.children.splice(idx,1) unless idx is -1
-    setIdsAndDepths(@parent, @parent.id, @parent.depth)
-    return @parent
+    parent = @parent
+    idx = parent.children.indexOf(@)
+    parent.children.splice(idx,1) unless idx is -1
+    setIdsAndDepths(parent, parent.id, parent.depth)
+    delete @parent
+    setIdsAndDepths(@)
+    return parent
 
   setProofText : (txt) ->
     @proofText = txt
     return @
-  
+
   clear : () ->
+    for child in @children
+      delete child.parent
+      setIdsAndDepths(child)
     @children = []
     @proofText = ""
     return @
-  
+
   # Call `fn` on every node, children first.
   walk : (fn) ->
     c.walk(fn) for c in @children
     fn(@)
     return undefined
-  
+
   # A map from ids to nodes.
   getNodeLocator : () ->
     nodeLocator = {}
     @walk (node) -> nodeLocator[node.id] = node
     return nodeLocator
-  
+
   # Plain data, for storing the tree proof.
   toBareTreeProof : () ->
     return {
@@ -114,11 +122,13 @@ treeProofMethods =
     }
 
   # Lines are numbered by their distance from the top of the tree, so lines in different
-  # branches can have the same number.  The number of the first line of a node is one more 
+  # branches can have the same number.  The number of the first line of a node is one more
   # than the largest number used in its parent or any of its parent’s siblings.
   getFirstLineNumber : () ->
     return 1 unless @parent?
-    return 1 + _.max(sib.getLastLineNumber() for sib in @parent.getSibs())
+    # Siblings share a starting line. Recompute it only once per level.
+    longest = _.max(sib.proofText.split('\n').length for sib in @parent.getSibs())
+    return @parent.getFirstLineNumber() + longest
   getLastLineNumber : () ->
     return @getFirstLineNumber() + @proofText.split('\n').length - 1
 
@@ -139,22 +149,25 @@ treeProofMethods =
   toSequent : () ->
     lines = ("#{l.number} #{l.indentation} #{l.text}" for l in @_getLinesAndNumbers())
     return lines.join('\n').trim()
-  
+
   # Like `proof.parse`, this returns a string explaining the error if parsing fails.
   toProofObject : () ->
     return proof.parse(@toSequent(), {treeProof:true})
-  
+
   verify : () ->
+    # Without tree rules the underlying verifier falls back to natural deduction.
+    unless dialectManager.getTreeRules()?
+      return {isCorrect:false, errorMessages:"Tree proofs require a dialect with tree rules (logicbook or lpl)."}
     theProof = @toProofObject()
     return {isCorrect:false, errorMessages:theProof} if _.isString(theProof)
     isCorrect = theProof.verifyTree()
     return {isCorrect, errorMessages:theProof.listErrorMessages()}
-  
-  # Returns a new tree proof written with the symbols of the current dialect, or 
+
+  # Returns a new tree proof written with the symbols of the current dialect, or
   # a string explaining why the proof could not be parsed.
   convertToSymbols : () ->
     return fromSequent(@toSequent())
-  
+
   areAllBranchesClosed : () ->
     theProof = @toProofObject()
     return false if _.isString(theProof)
@@ -167,7 +180,7 @@ treeProofMethods =
     theProof = @toProofObject()
     return false if _.isString(theProof)
     return theProof.hasOpenBranch()
-  
+
   # A list of sentences.
   getPremises : () ->
     theProof = @toProofObject()
@@ -194,11 +207,14 @@ convertProofToNodes = (theProof) ->
 fromSequent = (sequentText) ->
   theProof = proof.parse(sequentText, {treeProof:true})
   return theProof if _.isString(theProof)
+  # Detaching the branches would silently move later lines above them.
+  if anythingOtherThanABranchOccursAfterABranch(theProof)
+    return "A tree proof cannot continue at the same level after branching."
   return convertProofToTreeProof(theProof)
 exports.fromSequent = fromSequent
 
 
-# Do two tree proofs differ (ignoring indentation)?  They can be bare tree proofs, 
+# Do two tree proofs differ (ignoring indentation)?  They can be bare tree proofs,
 # and are not modified.
 areDistinctProofs = (t1, t2) ->
   return false if t1 is t2

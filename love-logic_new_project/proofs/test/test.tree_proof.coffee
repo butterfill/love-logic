@@ -1,4 +1,4 @@
-chai = require 'chai' 
+chai = require 'chai'
 expect = chai.expect
 _ = require 'lodash'
 
@@ -72,6 +72,14 @@ describe "tree_proof", ->
         expect(t.verify()).to.deep.equal({isCorrect:true, errorMessages:''})
       finally
         fol.setDialect('logicbook')
+    it "does not silently check trees using natural deduction rules", ->
+      fol.setDialect('forallx')
+      try
+        result = tree.makeTreeProof("A   Premise").verify()
+        expect(result.isCorrect).to.be.false
+        expect(result.errorMessages).to.contain("tree rules")
+      finally
+        fol.setDialect('logicbook')
     it "explains mistakes", ->
       t = makeClosedTree()
       t.children[0].setProofText("C   ∨D 1\nX")
@@ -86,7 +94,7 @@ describe "tree_proof", ->
         4 || A      ∨D 1
         5 || ¬B     →D 4, 2
         6 || O
-          | 
+          |
         4 || B      ∨D 1
         5 || ¬A     →D 4, 2
         6 || O
@@ -101,6 +109,12 @@ describe "tree_proof", ->
       expect([right.getFirstLineNumber(), right.getLastLineNumber()]).to.deep.equal([4,7])
       expect(left.children[0].getFirstLineNumber()).to.equal(8)
       expect(right.children[1].getFirstLineNumber()).to.equal(8)
+
+    it "numbers deep branches without revisiting every combination of siblings", ->
+      node = tree.makeTreeProof('A')
+      for i in [1..24]
+        node = node.addChild("B\nC").addSib("D")
+      expect(node.getFirstLineNumber()).to.equal(48)
 
   describe "toSequent and fromSequent", ->
     it "writes branches as subproofs", ->
@@ -118,9 +132,11 @@ describe "tree_proof", ->
       p = proof.parse(makeOpenTree().toSequent(), {treeProof:true})
       expect(p.verifyTree()).to.be.true
       expect(tree.convertProofToTreeProof(p).verify().isCorrect).to.be.true
+    it "rejects lines after a branch instead of moving them above it", ->
+      expect(tree.fromSequent("1 | A\n2 || B\n3 | C")).to.match(/after branching/)
     it "returns a message if the text cannot be parsed", ->
       expect(tree.fromSequent("A\n    B\n  C")).to.be.a('string')
-  
+
   describe "convertToSymbols", ->
     it "returns a new tree which uses the symbols of the current dialect", ->
       t = makeOpenTree()
@@ -150,10 +166,20 @@ describe "tree_proof", ->
       expect(right.id).to.equal('r.c0')
       expect(right.children[1].id).to.equal('r.c0.c1')
       expect(right.addSib('C').id).to.equal('r.c1')
+    it "detaches subtrees when removed or cleared", ->
+      t = makeOpenTree()
+      [left, right] = t.children
+      left.remove()
+      t.clear()
+      for node in [left, right]
+        expect(node.parent).to.be.undefined
+        expect(node.getFirstLineNumber()).to.equal(1)
+        expect(node.children[0].id).to.equal('r.c0')
+        expect(node.addSib.bind(node, 'C')).to.throw(/root/)
     it "does not allow removing, or adding siblings to, the root", ->
       expect(() -> makeClosedTree().remove()).to.throw(/root/)
       expect(() -> makeClosedTree().addSib('A')).to.throw(/root/)
-  
+
   it "lists the premises", ->
     expect(e.toString() for e in makeClosedTree().getPremises()).to.deep.equal(['A ∨ B', '~A', '~B'])
 
