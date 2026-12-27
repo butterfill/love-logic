@@ -284,3 +284,14 @@ describe "forallx_rules", ->
     testProof("1. ∀x∃yRxy // premise\n2. ∃yRyy // all elim 1", false)
     testProof("1. ∀yRyy // premise\n2. ∃x∀yRxy // exists intro 1", false)
     testProof("1. ∀x∃yRxy // premise\n2. ∃yRay // all elim 1", true)
+
+  it "preserves the chosen variable in quantifier negation in both dialects", ->
+    try
+      for dialect in ['forallx', 'logicbook']
+        dialectManager.set(dialect)
+        quantifier = (q) -> if dialect is 'logicbook' then "(#{q})" else q
+        premise = "not #{quantifier('all y')} Fy    premise\n"
+        testProof(premise + "#{quantifier('exists y')} not Fy    qn 1", true)
+        testProof(premise + "#{quantifier('exists x')} not Fy    qn 1", false)
+    finally
+      setRulesAndParser()
