@@ -295,3 +295,35 @@ describe "forallx_rules", ->
         testProof(premise + "#{quantifier('exists x')} not Fy    qn 1", false)
     finally
       setRulesAndParser()
+
+  it "allows existential elimination with a vacuous quantifier while still rejecting escaping witnesses", ->
+    try
+      for dialect in ['forallx', 'logicbook']
+        dialectManager.set(dialect)
+        q = if dialect is 'logicbook' then '(∃x)' else '∃x'
+        testProof("""
+          1 | #{q} Fa
+            |---
+          2 || Fa
+            ||---
+          3 || Fa     R 2
+          4 | Fa      ∃E 1, 2-3
+        """, true)
+        testProof("""
+          1 | #{q} Fx
+            |---
+          2 || Fa
+            ||---
+          3 || Fa     R 2
+          4 | Fa      ∃E 1, 2-3
+        """, false)
+    finally
+      setRulesAndParser()
+
+  it "does not crash when an earlier line has no justification", ->
+    testProof('''
+      1 | Fa
+        |---
+      2 | Gb
+      3 | ∀x Gx     ∀I 2
+    ''', false)

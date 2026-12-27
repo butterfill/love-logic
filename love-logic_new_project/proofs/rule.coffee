@@ -371,16 +371,16 @@ matches = (sentence) ->
   # All check functions must return (1) false if check fails, or 
   # the new matches involved in applying the rule if check succeeds
   # (if there are no new matches, just return `priorMatches`)
-  baseCheck = (line, priorMatches) ->
-    test = doesLineMatchPattern(line, pattern, priorMatches)
+  baseCheck = (line, priorMatches, o) ->
+    test = doesLineMatchPattern(line, pattern, priorMatches, o)
     return test
   checkFunctions = [baseCheck]
   rulePart = {
     pattern : pattern
-    check : (line, priorMatches) ->
+    check : (line, priorMatches, o) ->
       currentMatches = priorMatches
       for f in checkFunctions
-        test = f(line, currentMatches)
+        test = f(line, currentMatches, o)
         # if test is false
         #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
         # else
@@ -538,18 +538,27 @@ exports.replace = (sentence, sub) ->
     
 # Return false if not; otherwise return the `newMatches` involved
 # in matching the line to the pattern.
-doesLineMatchPattern = (line, pattern, priorMatches) ->
-  return false if line.type isnt 'line'
+doesLineMatchPattern = (line, pattern, priorMatches, o={}) ->
+  return false unless line?.type is 'line'
   
   # check that we can do the substitutions
   metaVariableNames = pattern.listMetaVariableNames()
   # console.log "metaVariableNames.inSub.left = #{metaVariableNames.inSub.left} for pattern #{pattern}."
+  unboundNullSubVars = []
   for varName in metaVariableNames.inSub.left
     if not (varName of priorMatches)
-      # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
-      return false
+      # In rules like `existential.elim` (`ψ[α-->null]`), a vacuous quantifier may
+      # leave `α` unbound after all other requirements have been matched.
+      if o?.isLast and pattern.substitutions? and _.every(pattern.substitutions, (s) -> s.from?.name isnt varName or s.to is null)
+        unboundNullSubVars.push varName
+      else
+        # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
+        return false
   
   patternClone = pattern.clone().applyMatches(priorMatches)
+  if unboundNullSubVars.length > 0 and patternClone.substitutions?
+    patternClone.substitutions = (s for s in patternClone.substitutions when not (s.to is null and s.from?.name in unboundNullSubVars))
+    delete patternClone.substitutions if patternClone.substitutions.length is 0
 
   # A forbidden name in a substitution such as `[a-->null]` fails the rule.
   if patternClone.substitutions?
@@ -897,14 +906,15 @@ areAllRequirementsMet = (thingsToCheck) ->
   # console.log "  Start checking all requirements from scratch ..."
   matchedLinesAndBlocks = []
   currentMatches = {}
-  for checkThis in thingsToCheck
+  for checkThis, idx in thingsToCheck
     req = checkThis.req
     candidates = []
     for c in checkThis.linesOrBlocks
       unless c in matchedLinesAndBlocks
         candidates.push(c)
     # candidates = checkThis.linesOrBlocks
-    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches)
+    isLast = idx is thingsToCheck.length - 1
+    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches, {isLast})
     return false if test is false
     {newMatches, matchedLineOrBlock} = test
     currentMatches = newMatches
@@ -912,9 +922,9 @@ areAllRequirementsMet = (thingsToCheck) ->
   return currentMatches
 
 # Returns false or the new matches made in meeting the requirement.
-doAnyCandidatesMeetThisReq = (req, candidates, priorMatches) ->
+doAnyCandidatesMeetThisReq = (req, candidates, priorMatches, o) ->
   for lineOrBlock in candidates
-    test = req.check(lineOrBlock, priorMatches)
+    test = req.check(lineOrBlock, priorMatches, o)
     if test isnt false 
       return {
         newMatches : test

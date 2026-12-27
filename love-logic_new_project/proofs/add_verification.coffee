@@ -366,7 +366,7 @@ _linesCitedAreOk = (line) ->
     if found.type is 'block' 
       firstLine = found.getFirstLine()
       lastLine = found.getLastLine()
-      if lastLine.type is 'block'
+      if lastLine?.type is 'block'
         return "you cannot cite #{num} because it finishes with an unclosed (sub)subproof (you must close it, then cite it)"
       if not (firstLine? and lastLine? and firstLine.status.sentenceParsed and lastLine.status.sentenceParsed)
         languageNames = util.getLanguageNames()
