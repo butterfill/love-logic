@@ -177,62 +177,37 @@ tickIf.ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant = ( rule ) ->
     throw new Error "ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant contract broken, #{newMetaVariableNames}"
   theMetaVariableName = newMetaVariableNames[0]
   
-  makeFnToFindNameWhichIsUsedInApplyingTheRule = (fromLine) ->
-    fromMatches = fromLine.sentence.findMatches(fromPattern)
-    return (toLine) ->
-      # toMatches = toLine.sentence.findMatches(toPattern, fromMatches)
-      toMatches = doesLineMatchPattern(toLine, toPattern, fromMatches)
-      # `toLine` may cite `fromLine` without being an instance of the rule.
-      return undefined if toMatches is false
-      return toMatches[theMetaVariableName]?.name
-  
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
-    return (linesInBlock) ->
-      # What constants are mentioned in `linesInBlock` other
-      # than in lines which cite `line`??
+    return (lines) ->
       namesUsed = []
-      for l in linesInBlock
-        unless l in candidateLines
-          if l.sentence?
-            for n in l.sentence.getNames()
-              namesUsed.push(n) unless n in namesUsed
-      # What constants is the rule applied to?
-      namesToWhichTheRuleIsApplied = []
-      findNameWhichIsUsedInApplyingTheRule = makeFnToFindNameWhichIsUsedInApplyingTheRule(line)
-      for l in linesInBlock
-        if l in candidateLines
-          name = findNameWhichIsUsedInApplyingTheRule(l)
-          namesToWhichTheRuleIsApplied.push(name) if name?
-      namesYouShouldHaveAppliedTheRuleToButDidnt = _.difference(namesUsed, namesToWhichTheRuleIsApplied)
-      unless namesYouShouldHaveAppliedTheRuleToButDidnt.length is 0
-        return {success:false, errorMessage: "this rule was not applied to constants occurring in the branch (#{namesYouShouldHaveAppliedTheRuleToButDidnt.join(', ')})"}
-      unless namesToWhichTheRuleIsApplied.length > 0 
-        return {success:false, errorMessage: "this rule was not applied to at least one constant in the branch"}
-      return {success:true}
-      
+      instantiated = []
+      for item in lines when item.sentence?
+        namesUsed.push(item.sentence.getNames()...)
+        continue unless item in candidateLines
+        item.verifyTree() unless item.rulesChecked?
+        for checked in item.rulesChecked ? [] when checked.rule is rule
+          name = checked.matches[theMetaVariableName]
+          # A vacuous universal has just one instance for the whole branch.
+          return true unless name?
+          instantiated.push(name.name)
+      return instantiated.length > 0 and _.difference(namesUsed, instantiated).length is 0
+
   return {
     checkIsDecomposedInEveryNonClosedBranch : (line) ->
       requirement = getRequirement(line)
-      proof = line.parent
-      leaves = proof.getLeaves()
-      for leaf in leaves
-        linesAbove = leaf.findAllAbove( (item) -> item.type is 'line' )
-        {success, errorMessage} = requirement(linesAbove)
-        return false unless success
+      for leaf in line.parent.getLeaves() when leaf?.type isnt 'close_branch'
+        return false unless leaf?
+        lines = leaf.findAllAbove( (item) -> item.type is 'line' )
+        lines.push(leaf) if leaf.type is 'line'
+        return false unless requirement(lines)
       return true
     checkIsDecomposedInTheseLines : (line, lines) ->
-      requirement = getRequirement(line)
-      {success} = requirement(lines)
-      # We could add the requirement’s `errorMessage` to `line`, but this involves marking a partially decomposed line incorrect;
-      # we should probably not do that since it’s not the line but the claim
-      # that the branch is open which is at fault!
-      return success
+      return getRequirement(line)(lines)
   }
-      
 
-# All ways of describing a `rule` do and *MUST* use this class 
-# (see `rule.premise` below for how to use this class).
+
+# All ways of describing a rule use this class.
 class _From
   constructor: (requirement) ->
     requirement = convertTextToRequirementIfNecessary(requirement)
@@ -331,6 +306,9 @@ exports.previousLineCitesSameLines = () ->
 # Use like `rule.from('exists τ φ').to( rule.matches('φ[τ-->α]').and.branches() ).where( rule.ruleIsAppliedToEveryExistingConstantAndANewConstant('α') )`
 exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) ->
   return check:(line, priorMatches, rule)->
+    unless priorMatches[termMetaVarName]?
+      line.status.addMessage("there is no name to branch on here. Use existential D without branching.")
+      return false
     # Have all siblings been checked already?
     # The test passes if not.
     sisterBranches = line.parent.parent.getChildren()
@@ -338,7 +316,7 @@ exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) 
     for sib in siblings
       # ignore this line:
       continue if sib is line
-      return priorMatches unless sib.rulesChecked?.length > 0
+      return priorMatches unless sib?.rulesChecked?.length > 0
       rules = (x.rule for x in sib.rulesChecked)
       return priorMatches unless rule in rules
       

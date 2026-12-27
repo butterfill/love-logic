@@ -166,8 +166,14 @@ checkBranchingRules = (theProof) ->
   for b in branches
     line = b.getFirstLine()
     # console.log "at line #{line?.number}."
-    rule = line?.rulesChecked?[0].rule
-    return notABranchingRule(line) unless rule?
+    rule = line?.rulesChecked?[0]?.rule
+    return notABranchingRule(line) unless rule?.isBranchingRule
+    # The alternatives must exhaust a single sentence. Taking one disjunct
+    # from each of two premises can close a satisfiable tree.
+    unless line.getCitedLines()[0] is firstLine.getCitedLines()[0]
+      line.status.addMessage("all branches of a split must cite the same line")
+      line.status.verified = false
+      return false
     if rule in rulesUsed
       # You cannot use the same rule twice in branching ...
       # ... provided there is more than one rule.
