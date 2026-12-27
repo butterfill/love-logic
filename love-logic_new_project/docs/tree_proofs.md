@@ -6,7 +6,7 @@
 import { fol, tree } from '@butterfill/awfol';
 ```
 
-Import `fol` and `tree` from the same place, as above. Each entry point has its own current dialect. The `./proofs` entry point uses the default `lpl` and does not export `fol`. To select `logicbook`, import both names from the package root or from `./browser`.
+All the package's entry points share the current dialect, so `fol.setDialect` also affects `tree` imported from `./proofs`. (In 1.2.0 and earlier, each entry point had its own.)
 
 With any dialect other than `logicbook` or `lpl`, `verify()` returns `isCorrect: false` and a message explaining that tree rules are required.
 

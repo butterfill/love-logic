@@ -108,6 +108,14 @@ async function bundleEntry(entryPoint, outfile, options = {}) {
   });
 }
 
+function copyReExportingEntry(name) {
+  const source = fs.readFileSync(path.join(rootDir, 'src-entry', `${name}.js`), 'utf8');
+  fs.writeFileSync(
+    path.join(distDir, `${name}.mjs`),
+    source.replaceAll("'./index.js'", "'./index.mjs'")
+  );
+}
+
 function copyTypes() {
   const typeFiles = [
     'index.d.ts',
@@ -133,14 +141,10 @@ async function main() {
     path.join(rootDir, 'src-entry', 'index.js'),
     path.join(distDir, 'index.mjs')
   );
-  await bundleEntry(
-    path.join(rootDir, 'src-entry', 'proofs.js'),
-    path.join(distDir, 'proofs.mjs')
-  );
-  await bundleEntry(
-    path.join(rootDir, 'src-entry', 'browser.js'),
-    path.join(distDir, 'browser.mjs')
-  );
+  // These re-export from `index.mjs`.  Do not bundle them: each would then have its own
+  // copy of the library, so that setting the dialect in one would not affect the others.
+  copyReExportingEntry('proofs');
+  copyReExportingEntry('browser');
   await bundleEntry(
     path.join(rootDir, 'src-entry', 'browser-global.js'),
     path.join(distDir, 'browser', 'love-logic.global.js'),

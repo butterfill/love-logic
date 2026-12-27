@@ -5,8 +5,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fol, proof, setDialect, symbols } from '@butterfill/awfol';
+import * as browser from '@butterfill/awfol/browser';
+import * as proofs from '@butterfill/awfol/proofs';
 
 test.beforeEach(() => setDialect('lpl'));
+
+test('all entry points share the current dialect', () => {
+  const text = '1. not not Fa\n2. Fa // DN 1'; // correct in forallx only
+  const verify = () => {
+    const theProof = proofs.parseProof(text);
+    return typeof theProof !== 'string' && theProof.verify();
+  };
+  assert.equal(verify(), false);
+  setDialect('forallx');
+  assert.equal(verify(), true);
+  assert.equal(browser.getCurrentDialectNameAndVersion().name, 'forallx');
+});
 
 test('describing and evaluating a sentence', () => {
   const sentence = fol.parse('all x (R(x,a) arrow R(x,b))');
