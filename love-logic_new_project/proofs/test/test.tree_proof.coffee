@@ -83,7 +83,7 @@ describe "tree_proof", ->
     it "does not interfere with checking other proofs afterwards", ->
       fol.setDialect('lpl')
       try
-        makeClosedTree().verify()
+        expect(makeClosedTree().verify().isCorrect).to.be.true
         p = proof.parse "|\n|---\n|| [a]    Premise\n||---\n|| a=a    = Intro\n| ∀x x=x   ∀ Intro 3-5"
         expect(p.verify()).to.be.true
       finally

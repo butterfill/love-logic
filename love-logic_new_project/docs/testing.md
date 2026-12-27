@@ -1,6 +1,6 @@
 # Testing
 
-We rely on two complementary test suites: doctests embedded in the documentation and a Mocha-based unit suite for the CoffeeScript modules.
+Run `npm run test:all` from `love-logic_new_project` to run the Mocha suite, doctests, examples and package tests, as GitHub Actions does.
 
 ## Doctests
 
@@ -45,11 +45,11 @@ Coverage + quality snapshot
 We have a conventional Mocha + Chai suite in `test/*.coffee`. It is wired to the default `npm test` script and can be run in watch mode.
 
 Run locally
-- Full suite: `npm test`
+- Mocha suite: `npm test`
 - Watch mode: `npm run test:watch`
 
 The most important tests
-- `proofs/test/test.rules_semantics.coffee` checks every natural deduction rule in every dialect: each rule must accept the step it describes, and nothing it accepts may have a countermodel. The steps come from the rules themselves, so there is no need to add tests of this kind when adding or changing a rule. It does not show whether a rule matches the textbook, nor cover rules for trees.
+- `proofs/test/test.rules_semantics.coffee` checks every natural deduction rule in every dialect: each rule must accept at least one instance of its pattern. For each accepted sample, the test searches for a countermodel with one or two objects. It generates steps from the rule patterns using a fixed set of substitutions and candidate conclusions. This bounded check does not establish soundness or textbook agreement. Tree rules have separate tests.
 - `test/test.normal_form.coffee` checks normal forms and equivalence against every small model.
 - `test-package/public-api.test.mjs` checks that the package provides what applications rely on.
 

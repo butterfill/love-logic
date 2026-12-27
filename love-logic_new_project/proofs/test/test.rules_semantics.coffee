@@ -1,7 +1,7 @@
 # Checks the natural deduction rules of every dialect against their meaning:
 #
-#   1. Each rule accepts the step it describes.
-#   2. If a rule accepts a step, there is no countermodel to that step.
+#   1. Each rule accepts at least one instance of its pattern.
+#   2. No accepted sample has a countermodel with one or two objects.
 #
 # The steps are created from the patterns in the rules themselves, so there is nothing
 # to add here when a rule is added or changed.  The only standard is validity: this does
@@ -85,7 +85,7 @@ hasFreeVariables = ({cited, conclusion}) ->
   sentences = _.compact _.flatten(cited).concat([conclusion])
   return _.some(sentences, (s) -> s.type isnt 'box' and s.getFreeVariableNames().length > 0)
 
-# Create a proof whose last line cites everything in `cited`, and return the last line. 
+# Create a proof whose last line cites everything in `cited`, and return the last line.
 # The single lines cited are premises if `asPremises`; otherwise they depend on nothing.
 createLineCiting = (cited, asPremises) ->
   # (The first line is there because a proof cannot start with a subproof.)
@@ -129,13 +129,13 @@ prepare = (sentence) ->
   return parse('true') if sentence.type is 'box'
   sentence = util.cloneExpression(sentence)
   delete sentence.box
-  return util.walk sentence, (e) -> 
+  return util.walk sentence, (e) ->
     e.type = 'name' if e?.type is 'name_hat'
 
 getNamesIn = (sentences) -> _.uniq _.flatten(s.getNames() for s in sentences)
 
 # Is there a world in which everything cited holds but `conclusion` is false?
-# To hold, a subproof’s premise must be false or all its other lines true.  Anything cited 
+# To hold, a subproof’s premise must be false or all its other lines true.  Anything cited
 # must hold no matter what is named by names which do not occur in a premise.
 findCountermodel = (cited, conclusion, asPremises) ->
   cited = ( (fol._decorate(prepare(s)) for s in sentences) for sentences in cited )
@@ -146,19 +146,21 @@ findCountermodel = (cited, conclusion, asPremises) ->
   arbitraryNames = _.difference(names, getNamesIn(s[0] for s in cited when s.length is 1)) if asPremises
   letters = _.uniq _.flatten(s.getSentenceLetters() for s in all)
   predicates = _.uniq _.flatten(_.pluck(s.getPredicates(), 'name') for s in all)
-  
+
   holds = ([first, others...], world) ->
     return evaluate(first, world) if others.length is 0
     return not evaluate(first, world) or _.every(others, (s) -> evaluate(s, world))
-    
+
   for domain in [[1], [1,2]]
     pairs = _.flatten( ([x,y] for y in domain) for x in domain )
     extensions = {F:listSubsets([x] for x in domain), R:listSubsets(pairs)}
     reassignments = listChoices _.zipObject([n, domain] for n in arbitraryNames)
     options = _.zipObject([l, [true, false]] for l in letters)
+    nameAssignments = listChoices _.zipObject([n, domain] for n in names)
+    predicateAssignments = listChoices _.pick(extensions, predicates)
     for values in listChoices(options)
-      for theNames in listChoices _.zipObject([n, domain] for n in names)
-        for thePredicates in listChoices(_.pick(extensions, predicates))
+      for theNames in nameAssignments
+        for thePredicates in predicateAssignments
           world = _.assign {domain, names:theNames, predicates:thePredicates}, values
           continue if evaluate(conclusion, world)
           citedHold = _.every cited, (sentences) -> _.every reassignments, (r) ->
@@ -191,6 +193,17 @@ findProblem = (rule) ->
   return "does not accept what it describes" unless acceptsWhatItDescribes
   return undefined
 
+describe "countermodel search", ->
+  it "distinguishes a name in a premise from an arbitrary name", ->
+    cited = [[parse('F(a)')]]
+    conclusion = parse('all x F(x)')
+    # Generalizing from a premise fails only when there is another object.
+    world = findCountermodel(cited, conclusion, true)
+    expect(world.domain).to.have.length(2)
+    expect(evaluate(cited[0][0], world)).to.be.true
+    expect(evaluate(conclusion, world)).to.be.false
+    expect(findCountermodel(cited, conclusion, false)).to.be.undefined
+
 describe "the natural deduction rules", ->
   previousDialect = undefined
   before () -> previousDialect = fol.getCurrentDialectNameAndVersion()
@@ -198,7 +211,7 @@ describe "the natural deduction rules", ->
 
   for {name} in fol.getAllDialectNamesAndDescriptions()
     do (dialect=name) ->
-      it "of #{dialect} accept what they describe, and nothing invalid", ->
+      it "of #{dialect} accept an instance of each pattern and pass the small-model checks", ->
         @timeout 60000
         fol.setDialect(dialect)
         problems = {}
