@@ -4,7 +4,7 @@
 //   const forms = require('./index.cjs')(call, { match });
 //
 // `call({method, args})` runs `forms.dispatch` synchronously: it answers the decoded JSON
-// result, or throws on `{"error": message}`. `deps.match` is the original match.coffee module;
+// result, or throws on `{"error": message}`. `deps.match` implements the match.coffee API;
 // only the two equivalence tests use it, and only for expressions with substitutions (`φ[α-->β]`).
 //
 // Objects are sent with a `$id` tag. A tagged object in the answer is the caller's own object

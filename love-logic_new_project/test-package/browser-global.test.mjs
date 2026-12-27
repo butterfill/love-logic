@@ -10,7 +10,7 @@ test('browser global bundle attaches love-logic globals', () => {
   const bundlePath = path.join(rootDir, 'dist', 'browser', 'love-logic.global.js');
   const source = fs.readFileSync(bundlePath, 'utf8');
   const sandbox = {
-    console
+    console, TextEncoder, TextDecoder
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;

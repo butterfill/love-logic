@@ -165,4 +165,3 @@ test "ported 40" {
 test "ported 41" {
     assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"Tall","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[0,1,2],"predicates":{"Sad":[[0]],"White":[[0]],"Tall":[[0]],"Short":[[0],[1],[2]],"Narrow":[[0],[1],[2]],"Neutral":[[1]],"Yellow":[[1]],"Happy":[[2]],"Green":[[2]],"LeftOf":[[1,0],[1,2]],"RightOf":[[0,1],[2,1]],"Above":[[0,2],[1,2]],"Below":[[2,0],[2,1]],"HorizontallyAdjacent":[],"VerticallyAdjacent":[[0,2],[2,0]],"Adjacent":[[0,2],[2,0]],"WiderThan":[],"NarrowerThan":[],"TallerThan":[[0,1],[0,2]],"ShorterThan":[[1,0],[2,0]],"SameShape":[[0,0],[1,1],[1,2],[2,1],[2,2]],"SameSize":[[0,0],[1,1],[1,2],[2,1],[2,2]]},"names":{}}}"##) == r##"{"value":true}"##
 }
-

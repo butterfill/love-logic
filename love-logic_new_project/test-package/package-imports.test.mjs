@@ -31,3 +31,24 @@ test('built package keeps the main fol and proof behavior', async () => {
   assert.equal(typeof parsedProof, 'object');
   assert.equal(typeof parsedProof.verify, 'function');
 });
+
+test('compat shares root dialect state and preserves decorated proof behavior', async () => {
+  const original = await import('@butterfill/awfol');
+  const compat = await import('@butterfill/awfol/compat');
+  const modern = await import('@butterfill/awfol/modern');
+  assert.equal(compat.fol, original.fol);
+  const previous = original.getCurrentDialectNameAndVersion();
+  try {
+    compat.setDialect('forallx');
+    const expr = compat.parse('Fa');
+    assert.equal(expr.clone().evaluate({domain: [1], names: {a: 1}, predicates: {F: [[1]]}}), true);
+    assert.equal(modern.createLogic().format('F(a)'), 'F(a)');
+    assert.equal(original.getCurrentDialectNameAndVersion().name, 'forallx');
+    assert.equal(compat.parseProof('1. not not Fa\n2. Fa // DN 1').verify(), true);
+    const invalid = compat.parseProof('1. not not Fa\n2. Fb // DN 1');
+    assert.equal(invalid.verify(), false);
+    assert.match(invalid.listErrorMessages(), /not correct/);
+  } finally {
+    original.setDialect(previous);
+  }
+});

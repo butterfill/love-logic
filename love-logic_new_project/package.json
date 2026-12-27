@@ -23,7 +23,15 @@
     },
     "./browser/love-logic.global.js": "./dist/browser/love-logic.global.js",
     "./browser/love-logic.global.min.js": "./dist/browser/love-logic.global.min.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./modern": {
+      "types": "./dist/modern.d.ts",
+      "import": "./dist/modern.mjs"
+    },
+    "./compat": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
   },
   "files": [
     "dist"
@@ -36,10 +44,11 @@
     "examples": "node -r coffeescript/register scripts/run-examples.js",
     "docs:test": "node scripts/validate-docs.js",
     "clean": "node scripts/clean-build.js",
-    "build": "node scripts/build-package.js",
+    "build": "node scripts/build-blood.js && node scripts/build-package.js",
     "test:package": "npm run build && node --test test-package/*.test.mjs",
-    "test:all": "npm test && npm run docs:test && npm run examples && npm run test:package",
-    "prepack": "npm run build"
+    "test:all": "npm test && npm run docs:test && npm run examples && npm run test:blood",
+    "prepack": "npm run build",
+    "test:blood": "npm run build && node scripts/test-blood.js && node --test test-package/*.test.mjs"
   },
   "dependencies": {
     "lodash": "^3.10.1"

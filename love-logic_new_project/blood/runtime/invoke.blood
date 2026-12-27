@@ -1,0 +1,11 @@
+@export("invoke")
+pub fn invoke(input: [u8], mut output: [u8]) -> u32 {
+    let request = std.text.from_utf8_slice(input) ?? ""
+    let response = dispatch(request)
+    if response.len() <= output.len() {
+        for i in 0..response.len() {
+            output[i] = response.byte(i)
+        }
+    }
+    response.len().to_u32()
+}

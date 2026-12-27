@@ -11,6 +11,7 @@ const distDir = path.join(rootDir, 'dist');
 const excludedDirs = new Set([
   '.build',
   'dist',
+  'blood',
   'docs',
   'examples',
   'node_modules',
@@ -80,10 +81,11 @@ function copyFile(srcPath, relPath, options = {}) {
 
 function buildRuntimeTree() {
   walk(rootDir, (fullPath, relPath) => {
-    if (relPath.startsWith('parser' + path.sep) && relPath.endsWith('.js')) {
-      copyFile(fullPath, relPath, { sanitizeGeneratedParser: true });
-      return;
-    }
+    // Blood supplies the parsers and these modules. Keep the original
+    // sources available to the independent CoffeeScript test suite.
+    if (relPath.startsWith('parser' + path.sep)) return;
+    if (['evaluate', 'normal_form', 'match', 'substitute', path.join('proofs', 'rule')]
+      .some(name => relPath === name + '.coffee')) return;
     if (relPath === path.join('proofs', 'justification_parser.js')) {
       copyFile(fullPath, relPath, { sanitizeGeneratedParser: true });
       return;
@@ -111,6 +113,7 @@ async function bundleEntry(entryPoint, outfile, options = {}) {
 function copyTypes() {
   const typeFiles = [
     'index.d.ts',
+    'modern.d.ts',
     'proofs.d.ts',
     'browser.d.ts'
   ];
@@ -123,10 +126,12 @@ function copyTypes() {
 }
 
 async function main() {
-  cleanDir(buildDir);
+  cleanDir(buildCjsDir);
   cleanDir(distDir);
   buildRuntimeTree();
 
+  require('../blood/runtime/install.cjs')(buildCjsDir, require('./blood-modules'));
+  await bundleEntry(path.join(rootDir, 'src-entry/modern.js'), path.join(distDir, 'modern.mjs'));
   ensureDir(path.join(distDir, 'browser'));
 
   await bundleEntry(
