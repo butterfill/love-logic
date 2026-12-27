@@ -1,0 +1,168 @@
+namespace semantics
+
+// Requests and responses recorded from the original evaluate.coffee.
+
+test "ported 1" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"value","value":true,"left":null,"right":null},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 2" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"value","value":false,"left":null,"right":null},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 3" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"and","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 4" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"or","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 5" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"not","left":{"type":"value","value":false,"left":null,"right":null},"right":null},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 6" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"not","left":{"type":"or","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"right":null},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 7" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"arrow","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 8" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"double_arrow","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 9" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"double_arrow","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":true,"left":null,"right":null}},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 10" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"nor","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 11" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"nand","left":{"type":"value","value":true,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 12" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"double_arrow","left":{"type":"value","value":false,"left":null,"right":null},"right":{"type":"value","value":true,"left":null,"right":null}},"world":{}}"##) == r##"{"value":false}"##
+}
+
+test "ported 13" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"double_arrow","left":{"type":"value","value":false,"left":null,"right":null},"right":{"type":"value","value":false,"left":null,"right":null}},"world":{}}"##) == r##"{"value":true}"##
+}
+
+test "ported 14" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"sentence_letter","letter":"A","left":null,"right":null},"world":{"A":true,"B":false}}"##) == r##"{"value":true}"##
+}
+
+test "ported 15" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"and","left":{"type":"sentence_letter","letter":"A","left":null,"right":null},"right":{"type":"sentence_letter","letter":"B","left":null,"right":null}},"world":{"A":true,"B":false}}"##) == r##"{"value":false}"##
+}
+
+test "ported 16" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"F","termlist":[{"type":"name","name":"a"}]},"world":{"predicates":{"F":[[1],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 17" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"F","termlist":[{"type":"name","name":"b"}]},"world":{"predicates":{"F":[[1],[3]]},"names":{"a":1}}}"##) == r##"{"error":"The name b is not defined in this world."}"##
+}
+
+test "ported 18" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"F","termlist":[{"type":"name","name":"b"}]},"world":{"predicates":{"F":[[1],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 19" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"not","left":{"type":"predicate","name":"F","termlist":[{"type":"name","name":"b"}]},"right":null},"world":{"predicates":{"F":[[1],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 20" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"world":{"predicates":{"F":[[1],[3]]},"names":{"a":1}}}"##) == r##"{"error":"The variable x is not bound by any quantifier."}"##
+}
+
+test "ported 21" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"R","termlist":[{"type":"name","name":"b"},{"type":"name","name":"c"}]},"world":{"predicates":{"R":[[1,2],[2,3]]},"names":{"a":1,"b":2,"c":3}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 22" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"R","termlist":[{"type":"name","name":"a"},{"type":"name","name":"c"}]},"world":{"predicates":{"R":[[1,2],[2,3]]},"names":{"a":1,"b":2,"c":3}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 23" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 24" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 25" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 26" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[3],[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 27" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"y"},"left":{"type":"predicate","name":"Loves","termlist":[{"type":"variable","name":"y"},{"type":"variable","name":"x"}]},"right":null},"right":null},"world":{"domain":[1,2,3],"predicates":{"Loves":[[1,2],[2,3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 28" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"y"},"left":{"type":"predicate","name":"Loves","termlist":[{"type":"variable","name":"y"},{"type":"variable","name":"x"}]},"right":null},"right":null},"world":{"domain":[1,2],"predicates":{"Loves":[[1,2],[2,1],[1,1],[2,2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 29" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"y"},"left":{"type":"predicate","name":"Loves","termlist":[{"type":"variable","name":"y"},{"type":"variable","name":"x"}]},"right":null},"right":null},"world":{"domain":[1,2,3],"predicates":{"Loves":[[1,2],[2,3],[3,1]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 30" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"arrow","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2]],"G":[[1],[2],[3]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 31" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"arrow","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[1],[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 32" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"and","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1]],"G":[[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 33" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"not","left":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"and","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]}},"right":null},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1]],"G":[[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 34" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"and","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[1],[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 35" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"and","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]},"right":null}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1]],"G":[[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 36" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"and","left":{"type":"predicate","name":"F","termlist":[{"type":"variable","name":"x"}]},"right":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"G","termlist":[{"type":"variable","name":"x"}]},"right":null}},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 37" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"identity","termlist":[{"type":"name","name":"a"},{"type":"name","name":"b"}]},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[2]]},"names":{"a":1,"b":1}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 38" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"identity","termlist":[{"type":"name","name":"a"},{"type":"name","name":"b"}]},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[2]]},"names":{"a":1,"b":2}}}"##) == r##"{"value":false}"##
+}
+
+test "ported 39" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"universal_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"identity","termlist":[{"type":"variable","name":"x"},{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[1,2,3],"predicates":{"F":[[1],[2],[3]],"G":[[2]]},"names":{"a":1,"b":1}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 40" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"predicate","name":"White","termlist":[{"type":"name","name":"a"}]},"world":{"domain":[0,1,2],"predicates":{"Sad":[[0]],"White":[[0]],"Short":[[0],[1],[2]],"Narrow":[[0],[1],[2]],"Neutral":[[1]],"Yellow":[[1]],"Happy":[[2]],"Green":[[2]],"LeftOf":[[1,0],[1,2]],"RightOf":[[0,1],[2,1]],"Above":[[0,2],[1,2]],"Below":[[2,0],[2,1]],"HorizontallyAdjacent":[],"VerticallyAdjacent":[[0,2],[2,0]],"Adjacent":[[0,2],[2,0]],"WiderThan":[],"NarrowerThan":[],"TallerThan":[[0,1],[0,2]],"ShorterThan":[[1,0],[2,0]],"SameShape":[[0,0],[1,1],[1,2],[2,1],[2,2]],"SameSize":[[0,0],[1,1],[1,2],[2,1],[2,2]]},"names":{"a":0}}}"##) == r##"{"value":true}"##
+}
+
+test "ported 41" {
+    assert dispatch(r##"{"method":"evaluate","ast":{"type":"existential_quantifier","boundVariable":{"type":"variable","name":"x"},"left":{"type":"predicate","name":"Tall","termlist":[{"type":"variable","name":"x"}]},"right":null},"world":{"domain":[0,1,2],"predicates":{"Sad":[[0]],"White":[[0]],"Tall":[[0]],"Short":[[0],[1],[2]],"Narrow":[[0],[1],[2]],"Neutral":[[1]],"Yellow":[[1]],"Happy":[[2]],"Green":[[2]],"LeftOf":[[1,0],[1,2]],"RightOf":[[0,1],[2,1]],"Above":[[0,2],[1,2]],"Below":[[2,0],[2,1]],"HorizontallyAdjacent":[],"VerticallyAdjacent":[[0,2],[2,0]],"Adjacent":[[0,2],[2,0]],"WiderThan":[],"NarrowerThan":[],"TallerThan":[[0,1],[0,2]],"ShorterThan":[[1,0],[2,0]],"SameShape":[[0,0],[1,1],[1,2],[2,1],[2,2]],"SameSize":[[0,0],[1,1],[1,2],[2,1],[2,2]]},"names":{}}}"##) == r##"{"value":true}"##
+}
+

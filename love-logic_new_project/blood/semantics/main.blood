@@ -1,0 +1,404 @@
+namespace semantics
+
+// Port of evaluate.coffee: evaluates a sentence (original JS AST shape) in a world.
+//
+// Request:  {"method":"evaluate","ast":<AST>,"world":<world>}
+// Response: {"value":<result>}, or {} when the JS result is `undefined`,
+//           or {"error":"message"}.
+//
+// `Option<Value>` models a JS value: `.None` is `undefined`, `.Some(.Null)` is `null`.
+
+/// Containers a request may nest: the most `std.json` allows.
+const MAX_JSON_DEPTH: u64 = std.json.MAX_VALUE_DEPTH
+
+/// Nested `evaluate` calls allowed; stands in for the JS engine's stack limit.
+const MAX_CALLS: u64 = 600
+
+/// What the JS version would have thrown.
+pub struct EvalError {
+    pub message: str
+}
+
+/// Values bound to each variable, innermost last. As in the JS version, a name stays
+/// present (with an empty stack) once its quantifier has been evaluated.
+priv struct Scope {
+    vars: Map<str, Vec<std.json.Value>>
+    calls: u64 = 0
+}
+
+// ---- JS semantics helpers
+
+priv fn js_name(v: Option<view std.json.Value>) -> str {
+    match v {
+        .None => "undefined",
+        .Some(x) => match x {
+            .Str(s) => s.clone(),
+            _ => x.encode(),
+        },
+    }
+}
+
+/// `obj[key]`: throws on null/undefined, and is `undefined` when there is no such key.
+priv fn prop(obj: Option<view std.json.Value>, key: str) -> Option<view std.json.Value> from { obj } fails { EvalError } {
+    let .Some(o) = obj else {
+        fail EvalError { message: "Cannot read properties of undefined (reading '$key')" }
+    }
+    if o.is_null() {
+        fail EvalError { message: "Cannot read properties of null (reading '$key')" }
+    }
+    if o.is_object() { o.get_view(key) } else { .None }
+}
+
+/// `key of obj` (JS `in`), for own keys.
+priv fn has_key(obj: Option<view std.json.Value>, key: str) -> bool fails { EvalError } {
+    if obj is .Some(o) {
+        if o.is_object() { return o.get_view(key).is_some() }
+        if o.is_array() { return false }
+    }
+    let shown = js_name(obj)
+    fail EvalError { message: "Cannot use 'in' operator to search for '$key' in $shown" }
+}
+
+priv fn truthy(v: Option<std.json.Value>) -> bool {
+    let .Some(x) = v else { return false }
+    match x {
+        .Null => false,
+        .Bool(b) => b,
+        .Str(s) => !s.is_empty(),
+        .Number(_) => (x.as_f64() ?? 0.0) != 0.0,
+        _ => true,
+    }
+}
+
+priv fn boolean(b: bool) -> Option<std.json.Value> {
+    .Some(std.json.Value.Bool(b))
+}
+
+priv fn is_container(v: std.json.Value) -> bool {
+    v.is_array() || v.is_object()
+}
+
+/// JS `===` for primitives. Containers compare unequal; callers handle them first.
+priv fn same_primitive(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.is_null() { return b.is_null() }
+    if a.is_number() && b.is_number() {
+        if a.as_f64() is .Some(x) {
+            if b.as_f64() is .Some(y) { return x == y }
+        }
+        return false
+    }
+    if a.as_bool() is .Some(x) {
+        if b.as_bool() is .Some(y) { return x == y }
+        return false
+    }
+    if a.as_str_view() is .Some(x) {
+        if b.as_str_view() is .Some(y) { return x == y }
+    }
+    false
+}
+
+/// The items lodash visits in a collection: list items, own values of an object, or the
+/// characters of a string. Everything else is empty.
+priv fn elements(coll: Option<view std.json.Value>) -> Vec<std.json.Value> fails { EvalError } {
+    let out: Vec<std.json.Value> = []
+    let .Some(c) = coll else { return out }
+    match c {
+        .List(items) => {
+            for i in 0..items.len() { out.push(items[i].clone()) }
+        },
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if keys[i] == "length" && values[i].is_number() {
+                    fail EvalError { message: "Array-like objects are not supported as collections" }
+                }
+                out.push(values[i].clone())
+            }
+        },
+        .Str(s) => {
+            for ch in s.chars() {
+                let one = std.bytes.Bytes.new()
+                push_scalar(mut one, ch)
+                out.push(std.json.Value.Str(one.to_str() ?? "?"))
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+priv fn push_scalar(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}
+
+// ---- lodash 3 `_.where` semantics
+
+/// lodash 3 `baseIsEqual(source, other, loose)`: every part of `source` is in `other`.
+/// Lists match when each source item equals some item of a list at least as long.
+priv fn loose_equal(source: std.json.Value, other: std.json.Value) -> bool {
+    if source.is_array() && other.is_array() {
+        if source.len() > other.len() { return false }
+        for i in 0..source.len() {
+            let .Some(want) = source.at_view(i) else { return false }
+            let found = false
+            for j in 0..other.len() {
+                if other.at_view(j) is .Some(got) {
+                    if loose_equal(want, got) {
+                        found = true
+                        break
+                    }
+                }
+            }
+            if !found { return false }
+        }
+        return true
+    }
+    match source {
+        .Object { keys, values } => {
+            if !other.is_object() { return false }
+            for i in 0..keys.len() {
+                let .Some(got) = other.get_view(keys[i]) else { return false }
+                if !loose_equal(values[i], got) { return false }
+            }
+            true
+        },
+        _ => same_primitive(source, other),
+    }
+}
+
+/// Does `candidate` match the term values, index by index? As in lodash, extra items in
+/// `candidate` are ignored: `F(a)` holds if the extension has a tuple starting with `a`.
+priv fn tuple_matches(candidate: std.json.Value, wanted: Vec<Option<std.json.Value>>) -> bool fails { EvalError } {
+    if wanted.is_empty() { return true }
+    // Only strings, lists and objects have indexed parts.
+    let chars: Vec<std.json.Value> = if candidate.is_str() { elements(.Some(candidate))? } else { [] }
+    for i in 0..wanted.len() {
+        // JSON lists never hold `undefined`, so an undefined term matches nothing.
+        let .Some(want) = wanted[i] else { return false }
+        let part: Option<view std.json.Value> = if candidate.is_array() {
+            candidate.at_view(i)
+        } else if candidate.is_object() {
+            candidate.get_view("$i")
+        } else {
+            chars.get_view(i)
+        }
+        let .Some(got) = part else { return false }
+        if !loose_equal(want, got) { return false }
+    }
+    true
+}
+
+// ---- Evaluator
+
+priv fn could_not(prefix: str, node: view std.json.Value) -> EvalError {
+    let raw = node.encode()
+    let shown = std.json.format_pretty_with(raw, std.json.PrettyOptions { indent: 4 }) ?? raw
+    EvalError { message: "$prefix$shown" }
+}
+
+priv fn instantiate_terms(termlist: Option<view std.json.Value>, world: Option<view std.json.Value>, scope: Scope) -> Vec<Option<std.json.Value>> fails { EvalError } {
+    // The JS loop reads `termlist.length`.
+    let _ = prop(termlist, "length")?
+    let out: Vec<Option<std.json.Value>> = []
+    let .Some(terms) = termlist else { return out }
+    if !terms.is_array() { return out }
+    for i in 0..terms.len() {
+        let .Some(term) = terms.at_view(i) else { break }
+        let kind = js_name(prop(.Some(term), "type")?)
+        if kind == "name" {
+            let name = js_name(term.get_view("name"))
+            let names = prop(world, "names")?
+            if !has_key(names, name)? {
+                fail EvalError { message: "The name $name is not defined in this world." }
+            }
+            match prop(names, name)? {
+                .Some(v) => out.push(.Some(v.to_owned())),
+                .None => out.push(.None),
+            }
+        } else if kind == "variable" {
+            let name = js_name(term.get_view("name"))
+            let .Some(stack) = scope.vars.get_view(name) else {
+                fail EvalError { message: "The variable $name is not bound by any quantifier." }
+            }
+            if stack.is_empty() {
+                fail EvalError { message: "The variable $name is not bound by any quantifier." }
+            } else {
+                out.push(.Some(stack[stack.len() - 1].clone()))
+            }
+        } else {
+            fail could_not("Encountered a term of unknown type: ", term)
+        }
+    }
+    out
+}
+
+priv fn eval_atomic(node: view std.json.Value, is_identity: bool, world: Option<view std.json.Value>, scope: Scope) -> bool fails { EvalError } {
+    let extension: Vec<std.json.Value> = if is_identity {
+        let domain = prop(world, "domain")?
+        // The JS loop reads `domain.length`, so a missing domain throws and an object has no items.
+        let _ = prop(domain, "length")?
+        if domain is .Some(d) && d.is_object() { [] } else { elements(domain)? }
+    } else {
+        elements(prop(prop(world, "predicates")?, js_name(node.get_view("name")))?)?
+    }
+    let wanted = instantiate_terms(node.get_view("termlist"), world, scope)?
+    for item in extension {
+        if is_identity {
+            let holds = wanted.len() <= 2
+            for w in wanted {
+                let .Some(v) = w else {
+                    holds = false
+                    break
+                }
+                if !loose_equal(v, item) { holds = false }
+            }
+            if holds { return true }
+        } else if tuple_matches(item, wanted)? {
+            return true
+        }
+    }
+    false
+}
+
+priv fn eval_quantifier(node: view std.json.Value, is_some: bool, root: view std.json.Value, world: Option<view std.json.Value>, mut scope: Scope) -> bool fails { EvalError } {
+    let name = js_name(prop(node.get_view("boundVariable"), "name")?)
+    // Names are never removed, so this index stays valid.
+    let slot = scope.vars.ensure(name, [])
+    let domain = elements(prop(world, "domain")?)?
+    for object in domain {
+        scope.vars.push_at(slot, object.clone())
+        let holds = truthy(eval(node.get_view("left"), root, world, mut scope)?)
+        let _ = try scope.vars.pop_at(slot)
+        if holds == is_some { return is_some }
+    }
+    !is_some
+}
+
+priv fn eval(sentence: Option<view std.json.Value>, root: view std.json.Value, world: Option<view std.json.Value>, mut scope: Scope) -> Option<std.json.Value> fails { EvalError } {
+    if scope.calls >= MAX_CALLS {
+        fail EvalError { message: "Maximum call stack size exceeded" }
+    }
+    scope.calls += 1
+    let result = eval_node(sentence, root, world, mut scope)?
+    scope.calls -= 1
+    result
+}
+
+priv fn eval_node(sentence: Option<view std.json.Value>, root: view std.json.Value, world: Option<view std.json.Value>, mut scope: Scope) -> Option<std.json.Value> fails { EvalError } {
+    // JS: `sentence = sentence ? @sentence`. A missing operand restarts from the root, which
+    // recurses until the stack limit, so malformed trees fail here as they do in JS.
+    let node: view std.json.Value = if sentence is .Some(s) && !s.is_null() { s } else { root }
+    let kind = js_name(prop(.Some(node), "type")?)
+    let left = node.get_view("left")
+    let right = node.get_view("right")
+    match kind {
+        "value" => match node.get_view("value") {
+            .Some(v) => .Some(v.to_owned()),
+            .None => .None,
+        },
+        "and" => {
+            let l = eval(left, root, world, mut scope)?
+            if truthy(l) { eval(right, root, world, mut scope)? } else { l }
+        },
+        "nand" => {
+            let both = truthy(eval(left, root, world, mut scope)?) && truthy(eval(right, root, world, mut scope)?)
+            boolean(!both)
+        },
+        "or" => {
+            let l = eval(left, root, world, mut scope)?
+            if truthy(l) { l } else { eval(right, root, world, mut scope)? }
+        },
+        "nor" => {
+            let either = truthy(eval(left, root, world, mut scope)?) || truthy(eval(right, root, world, mut scope)?)
+            boolean(!either)
+        },
+        "not" => boolean(!truthy(eval(left, root, world, mut scope)?)),
+        "arrow" => {
+            if truthy(eval(left, root, world, mut scope)?) {
+                eval(right, root, world, mut scope)?
+            } else {
+                boolean(true)
+            }
+        },
+        "double_arrow" => {
+            let l = eval(left, root, world, mut scope)?
+            let r = eval(right, root, world, mut scope)?
+            boolean(strict_equal(l, r)?)
+        },
+        "sentence_letter" => match prop(world, js_name(node.get_view("letter")))? {
+            .Some(v) => .Some(v.to_owned()),
+            .None => .None,
+        },
+        "predicate" => boolean(eval_atomic(node, false, world, scope)?),
+        "identity" => boolean(eval_atomic(node, true, world, scope)?),
+        "existential_quantifier" => boolean(eval_quantifier(node, true, root, world, mut scope)?),
+        "universal_quantifier" => boolean(eval_quantifier(node, false, root, world, mut scope)?),
+        _ => fail could_not("e (evaluate inner) could not evaluate sentence ", node),
+    }
+}
+
+priv fn strict_equal(a: Option<std.json.Value>, b: Option<std.json.Value>) -> bool fails { EvalError } {
+    let .Some(x) = a else { return b.is_none() }
+    let .Some(y) = b else { return false }
+    if is_container(x) && is_container(y) {
+        // JS compares object identity, which JSON does not carry.
+        fail EvalError { message: "Cannot compare two object-valued sentences with double_arrow" }
+    }
+    same_primitive(x, y)
+}
+
+/// Evaluates `ast` in `world`. `.None` is the JS result `undefined`.
+pub fn evaluate(ast: Option<view std.json.Value>, world: Option<view std.json.Value>) -> Option<std.json.Value> fails { EvalError } {
+    let _ = prop(ast, "type")?
+    let .Some(root) = ast else { return .None }
+    if root.is_str() {
+        fail EvalError { message: "evaluate expects a parsed AST, not sentence text" }
+    }
+    let scope = Scope { vars: Map.new() }
+    eval(ast, root, world, mut scope)?
+}
+
+priv fn run(input: str) -> Option<std.json.Value> fails { EvalError } {
+    let request = std.json.decode_value_bytes(input, MAX_JSON_DEPTH) catch {
+        std.json.Bad { .. } => fail EvalError { message: "Invalid JSON request (malformed, or nested deeper than $MAX_JSON_DEPTH)" },
+    }
+    if !request.is_object() {
+        fail EvalError { message: "Request must be a JSON object" }
+    }
+    let method = js_name(request.get_view("method"))
+    if method != "evaluate" {
+        fail EvalError { message: "Unknown method: $method" }
+    }
+    evaluate(request.get_view("ast"), request.get_view("world"))?
+}
+
+/// JSON in, JSON out; never fails. See the top of this file for the two shapes.
+pub fn dispatch(input: str) -> str {
+    try {
+        match run(input)? {
+            .Some(v) => {
+                let body = v.encode()
+                "{\"value\":$body}"
+            },
+            .None => "{}",
+        }
+    } catch {
+        EvalError { message } => {
+            let body = std.json.encode(message)
+            "{\"error\":$body}"
+        },
+    }
+}

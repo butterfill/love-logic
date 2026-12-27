@@ -1,0 +1,37 @@
+namespace semantics
+
+priv fn nested_nots(n: u64) -> str {
+    let ast: str = ""
+    for _ in 0..n { ast.push(r#"{"type":"not","left":"#) }
+    ast.push(r#"{"type":"value","value":true}"#)
+    for _ in 0..n { ast.push("}") }
+    "{\"method\":\"evaluate\",\"world\":{},\"ast\":$ast}"
+}
+
+test "an unassigned sentence letter is undefined" {
+    assert dispatch(r#"{"method":"evaluate","world":{},"ast":{"type":"sentence_letter","letter":"A"}}"#) == "{}"
+}
+
+test "extra items in an extension tuple are ignored, as lodash does" {
+    assert dispatch(r#"{"method":"evaluate","world":{"names":{"a":1},"predicates":{"F":[[1,2]]}},"ast":{"type":"predicate","name":"F","termlist":[{"type":"name","name":"a"}]}}"#) == r#"{"value":true}"#
+}
+
+test "missing operand reports the stack limit" {
+    assert dispatch(r#"{"method":"evaluate","world":{},"ast":{"type":"not","left":null}}"#) == r#"{"error":"Maximum call stack size exceeded"}"#
+}
+
+test "deep nesting works up to the JSON limit, then is an error" {
+    assert dispatch(nested_nots(250)) == r#"{"value":true}"#
+    assert dispatch(nested_nots(300)).starts_with(r#"{"error":"Invalid JSON request"#)
+}
+
+test "bad requests are errors" {
+    assert dispatch("{").starts_with(r#"{"error":"Invalid JSON request"#)
+    assert dispatch("[]") == r#"{"error":"Request must be a JSON object"}"#
+    assert dispatch(r#"{"method":"nope"}"#) == r#"{"error":"Unknown method: nope"}"#
+    assert dispatch(r#"{"method":"evaluate","ast":"A","world":{}}"#) == r#"{"error":"evaluate expects a parsed AST, not sentence text"}"#
+}
+
+test "comparing object-valued sentences is refused" {
+    assert dispatch(r#"{"method":"evaluate","world":{"A":{}},"ast":{"type":"double_arrow","left":{"type":"sentence_letter","letter":"A"},"right":{"type":"sentence_letter","letter":"A"}}}"#).starts_with(r#"{"error":"Cannot compare"#)
+}
