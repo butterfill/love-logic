@@ -5,11 +5,115 @@ fol = require '../parser/awFOL'
 util = require('../util')
 match = require '../match'
 normalForm = require('../normal_form')
+evaluate = require('../evaluate').evaluate
 
 PROP_P = fol.parse "P"
 PROP_Q = fol.parse "Q"
 VARIABLE_X = fol.parse("F(x)").termlist[0]
 VARIABLE_Y = fol.parse("F(y)").termlist[0]
+
+# True if `expression` or any part of it has the given `type`.
+containsType = (expression, type) ->
+  finder = (part) -> if part?.type is type then true else undefined
+  return util.find(expression, finder) is true
+
+
+# ----
+# Helpers for the exhaustive semantic tests.
+
+CONNECTIVES = ['and', 'or', 'arrow', '↔']
+
+# `sentences` plus everything you can make from them using one connective.
+combine = (sentences) ->
+  result = sentences.slice()
+  result.push "not (#{s})" for s in sentences
+  for connective in CONNECTIVES
+    for left in sentences
+      for right in sentences
+        result.push "(#{left}) #{connective} (#{right})"
+  return result
+
+subsets = (list) ->
+  return ( (x for x, idx in list when row & (1 << idx)) for row in [0...(1 << list.length)] )
+
+PROPOSITIONAL_WORLDS = [
+  {A:true, B:true}, {A:true, B:false}, {A:false, B:true}, {A:false, B:false}
+]
+
+# Every interpretation of the one-place predicates F and G and the name a.
+MONADIC_WORLDS = []
+# Every interpretation of F and the two-place predicate R.
+RELATIONAL_WORLDS = []
+# (In both cases, on domains with one and with two objects.)
+for domain in [[1], [1,2]]
+  singles = ([x] for x in domain)
+  pairs = []
+  for x in domain
+    pairs.push([x,y]) for y in domain
+  for F in subsets(singles)
+    for G in subsets(singles)
+      for a in domain
+        MONADIC_WORLDS.push {domain, names:{a}, predicates:{F, G}}
+    for R in subsets(pairs)
+      RELATIONAL_WORLDS.push {domain, names:{}, predicates:{F, R}}
+
+# A string recording whether `expression` is true in each of the `worlds`.
+truthValues = (expression, worlds) ->
+  return ( (if evaluate(expression, world) then 'T' else 'F') for world in worlds ).join('')
+
+# An independent check that `expression` is some quantifiers followed by a
+# conjunction of disjunctions of literals.
+# (Unlike `normalForm.isPNF`, counts identities and truth values as atomic.)
+isPrenexCNF = (expression) ->
+  isLiteral = (e) ->
+    e = e.left if e.type is 'not'
+    return e.type in ['sentence_letter', 'predicate', 'identity', 'value']
+  isClause = (e) ->
+    return isClause(e.left) and isClause(e.right) if e.type is 'or'
+    return isLiteral e
+  isCNF = (e) ->
+    return isCNF(e.left) and isCNF(e.right) if e.type is 'and'
+    return isClause e
+  core = expression
+  core = core.left while core.boundVariable?
+  return isCNF core
+
+# Check that converting each of the `sentences` to prenex normal form, and then
+# simplifying it, yields something with the right form and the same truth value
+# in all of the `worlds`.
+checkNormalForms = (sentences, worlds) ->
+  problems = []
+  for sentence in sentences
+    expression = fol.parse sentence
+    before = util.cloneExpression expression
+    expected = truthValues expression, worlds
+
+    pnf = normalForm.prenexNormalForm expression
+    pnfString = util.expressionToString pnf
+    problems.push "#{sentence} was mutated" unless util.areIdenticalExpressions(expression, before)
+    problems.push "#{sentence} is not in PNF: #{pnfString}" unless isPrenexCNF(pnf)
+    problems.push "#{sentence} is not equivalent to its PNF: #{pnfString}" unless truthValues(pnf, worlds) is expected
+
+    simplified = normalForm.convertToPNFsimplifyAndSort pnf
+    simplifiedString = util.expressionToString simplified
+    problems.push "#{sentence} when simplified is not in PNF: #{simplifiedString}" unless isPrenexCNF(simplified)
+    problems.push "#{sentence} is not equivalent to its simplification: #{simplifiedString}" unless truthValues(simplified, worlds) is expected
+  expect(problems).to.deep.equal([])
+
+# Check that no two `sentences` which differ in truth value in any of the `worlds`
+# are said to be equivalent.  (The converse need not hold: `areExpressionsEquivalent`
+# only aims to ignore some differences.)
+checkEquivalenceIsSound = (sentences, worlds) ->
+  problems = []
+  numEquivalent = 0
+  items = ( {sentence:s, expression:fol.parse(s), values:truthValues(fol.parse(s), worlds)} for s in sentences )
+  for left in items
+    for right in items when normalForm.areExpressionsEquivalent(left.expression, right.expression)
+      numEquivalent += 1
+      problems.push "#{left.sentence} and #{right.sentence}" unless left.values is right.values
+  expect(problems).to.deep.equal([])
+  # Test the test: every sentence is at least equivalent to itself.
+  expect(numEquivalent).to.be.at.least(sentences.length)
 
 
 describe "normalForm", ->
@@ -30,24 +134,16 @@ describe "normalForm", ->
   describe "prenexNormalForm", ->
     it "gets rid of arrow", ->
       expression = fol.parse 'A arrow (B arrow C)'
-      
-      # Later we use util.expressionToString to help in checking whether all instances of 
-      # arrow have been removed.  To do this we want to check how an arrow will appear in
-      # this function.
-      arrowSymbol = expression.type
-      
+      expect(containsType expression, 'arrow').to.be.true  # Test the test.
       result = normalForm.prenexNormalForm expression
       #console.log "#{util.expressionToString result}"
-      expect(result.type).not.to.equal('arrow')
-      resultString = util.expressionToString result
-      expect(resultString.indexOf(arrowSymbol)).to.equal(-1)
-      
+      expect(containsType result, 'arrow').to.be.false
+
     it "gets rid of double arrow", ->
       expression = fol.parse '(A ↔ B) ↔ (B and (A ↔ C))'
-      doubleArrowSymbol = expression.type
+      expect(containsType expression, 'double_arrow').to.be.true  # Test the test.
       result = normalForm.prenexNormalForm expression
-      resultString = util.expressionToString result
-      expect(resultString.indexOf(doubleArrowSymbol)).to.equal(-1)
+      expect(containsType result, 'double_arrow').to.be.false
 
     it "sorts out conjunction, negation and disjunction", ->
       expression = fol.parse 'not (not ((A and not B) or not (C or (D and not E))))'
@@ -508,9 +604,23 @@ describe "normalForm", ->
 
       
   describe "eliminateRedundancyInPNF", ->    
-    it "should not alter the truth table of propositional sentences"
-    # TODO
-    
+    it "should not alter the truth table of propositional sentences", ->
+      # All conjunctions of two clauses, where a clause is a literal or a
+      # disjunction of two literals (ignoring the order of the literals).
+      literals = ['A', 'B', 'not A', 'not B', 'true', 'false']
+      clauses = literals.slice()
+      for left, idx in literals
+        clauses.push("(#{left} or #{right})") for right in literals[idx..]
+      problems = []
+      for left in clauses
+        for right in clauses
+          expression = fol.parse "#{left} and #{right}"
+          result = normalForm.eliminateRedundancyInPNF expression
+          unless truthValues(result, PROPOSITIONAL_WORLDS) is truthValues(expression, PROPOSITIONAL_WORLDS)
+            problems.push "#{left} and #{right} became #{util.expressionToString result}"
+      expect(problems).to.deep.equal([])
+    .timeout(60000)
+
     it "should transform A or (not a=a or not A)", ->
       e = fol.parse "A or (not a=a or not A)"
       result = normalForm.eliminateRedundancyInPNF(e)
@@ -603,6 +713,97 @@ describe "normalForm", ->
       util.delExtraneousProperties result
       expect( util.areIdenticalExpressions(e, result) ).to.be.false
   
+  describe "semantics (exhaustive tests)", ->
+    @timeout 60000
+
+    describe "normal forms of propositional sentences have the same truth table", ->
+      # Every sentence with letters A and B and at most one connective.
+      depthOne = combine ['A', 'B']
+
+      it "(no connectives, or one)", ->
+        expect(depthOne.length).to.equal(20)
+        checkNormalForms depthOne, PROPOSITIONAL_WORLDS
+      it "(negations)", ->
+        checkNormalForms ("not (#{s})" for s in depthOne), PROPOSITIONAL_WORLDS
+
+      # For nested connectives, leave out components like `A and A`, and
+      # `B and A` given `A and B`.  (With them, these tests take several times longer.)
+      components = [
+        'A', 'B', 'not A', 'not B'
+        'A and B', 'A or B', 'A arrow B', 'B arrow A', 'A ↔ B'
+      ]
+      for connective in CONNECTIVES
+        do (connective) ->
+          it "(main connective #{connective})", ->
+            sentences = []
+            for left in components
+              sentences.push("(#{left}) #{connective} (#{right})") for right in components
+            expect(sentences.length).to.equal(81)
+            checkNormalForms sentences, PROPOSITIONAL_WORLDS
+
+    describe "normal forms of quantified sentences are true in the same worlds", ->
+      # We check every interpretation on domains with one or two objects.
+      # This will catch most mistakes but, unlike a truth table, isn't proof of equivalence.
+      QUANTIFIERS = ['exists', 'all']
+
+      it "(one quantifier)", ->
+        sentences = []
+        for body in combine(['F(x)', 'G(x)', 'x=a'])
+          sentences.push("#{quantifier} x (#{body})") for quantifier in QUANTIFIERS
+        checkNormalForms sentences, MONADIC_WORLDS
+
+      it "(quantified sentences joined by a connective, binding the same variable)", ->
+        sentences = combine ['exists x F(x)', 'all x F(x)', 'all x G(x)', 'F(a)']
+        checkNormalForms sentences, MONADIC_WORLDS
+
+      it "(two quantifiers at the front)", ->
+        sentences = []
+        for body in combine(['R(x,y)', 'F(x)']).concat(combine(['R(y,x)', 'x=y']))
+          for first in QUANTIFIERS
+            sentences.push("#{first} x #{second} y (#{body})") for second in QUANTIFIERS
+        checkNormalForms sentences, RELATIONAL_WORLDS
+
+      it "(a quantifier inside the scope of another)", ->
+        sentences = []
+        for first in QUANTIFIERS
+          for second in QUANTIFIERS
+            for connective in CONNECTIVES
+              sentences.push "#{first} x (F(x) #{connective} (#{second} y R(x,y)))"
+              sentences.push "#{first} x ((#{second} y R(x,y)) #{connective} F(x))"
+        checkNormalForms sentences, RELATIONAL_WORLDS
+
+      it "(an inner quantifier which binds the same variable as the outer one)", ->
+        # This only covers cases where the outer variable does not occur again after
+        # the inner quantifier.  `renameVariables` gets the others wrong: for example,
+        # `exists x ((all x G(x)) and F(x))`.  (`↔` is left out for the same reason:
+        # replacing it repeats its left side after its right side.)
+        sentences = []
+        for first in QUANTIFIERS
+          for second in QUANTIFIERS
+            for connective in ['and', 'or', 'arrow']
+              sentences.push "#{first} x (F(x) #{connective} (#{second} x G(x)))"
+        checkNormalForms sentences, MONADIC_WORLDS
+
+    describe "`areExpressionsEquivalent` never equates sentences which differ in truth value", ->
+      it "(propositional sentences)", ->
+        checkEquivalenceIsSound combine(['A', 'B']), PROPOSITIONAL_WORLDS
+      it "(sentences with two quantifiers)", ->
+        sentences = []
+        for first in ['exists', 'all']
+          for second in ['exists', 'all']
+            for body in ['R(x,y)', 'R(y,x)', 'x=y', 'F(x)', 'F(y)']
+              sentences.push "#{first} x #{second} y #{body}"
+        checkEquivalenceIsSound sentences, RELATIONAL_WORLDS
+
+    it "`isPNF` recognises the results of `prenexNormalForm`", ->
+      # (Without identity because `isPNF` doesn't treat identities as atomic.)
+      sentences = combine(['A', 'B']).concat combine(['exists x F(x)', 'all x G(x)'])
+      problems = []
+      for sentence in sentences
+        pnf = normalForm.prenexNormalForm fol.parse(sentence)
+        problems.push "#{sentence}: #{util.expressionToString pnf}" unless normalForm.isPNF(pnf)
+      expect(problems).to.deep.equal([])
+
   describe "misc", ->
     it "I just want to see this", ->
       theF = [ 

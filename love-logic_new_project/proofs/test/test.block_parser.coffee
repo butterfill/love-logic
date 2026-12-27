@@ -436,7 +436,7 @@ describe "block_parser", ->
       block = bp.parse proofText
       subBlock = block.content[1]
       expect(subBlock.type).to.equal('block')
-      expect(block.indentation.length < subBlock.indentation.length)
+      expect(block.indentation.length).to.be.below(subBlock.indentation.length)
       
     it "parses a proof with numbers first and multiple blocks", ->
       proofText = '''
@@ -451,7 +451,7 @@ describe "block_parser", ->
       block = bp.parse proofText
       subBlock2 = block.content[3]
       expect(subBlock2.type).to.equal('block')
-      expect(block.indentation.length < subBlock2.indentation.length)
+      expect(block.indentation.length).to.be.below(subBlock2.indentation.length)
 
     it "parses a proof with numbers, multiple blocks, and indentation lines", ->
       proofText = '''
@@ -467,7 +467,7 @@ describe "block_parser", ->
       expect(block.getChildren().length).to.equal(2)
       subBlock2 = block.content[3]
       expect(subBlock2.type).to.equal('block')
-      expect(block.indentation.length < subBlock2.indentation.length)
+      expect(block.indentation.length).to.be.below(subBlock2.indentation.length)
   
     it "parses a proof with no numbers, multiple blocks, and indentation lines for subblocks only", ->
       proofText = '''
@@ -482,7 +482,7 @@ describe "block_parser", ->
       expect(block.getChildren().length).to.equal(2)
       subBlock2 = block.content[3]
       expect(subBlock2.type).to.equal('block')
-      expect(block.indentation.length < subBlock2.indentation.length)
+      expect(block.indentation.length).to.be.below(subBlock2.indentation.length)
     it "correctly interprets blank lines in a proof with no numbers, multiple blocks, and indentation lines for subblocks only", ->
       proofText = '''
         hello
@@ -497,7 +497,7 @@ describe "block_parser", ->
       expect(block.getChildren().length).to.equal(2)
       subBlock2 = block.content[3]
       expect(subBlock2.type).to.equal('block')
-      expect(block.indentation.length < subBlock2.indentation.length)
+      expect(block.indentation.length).to.be.below(subBlock2.indentation.length)
   
   describe "in some tricky cases", ->
     it "gets the content of the first line right when there are no line numbers", ->

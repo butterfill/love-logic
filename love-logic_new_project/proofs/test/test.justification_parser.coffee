@@ -5,6 +5,17 @@ util = require 'util'
 
 jp = require('../justification_parser')
 
+# We can't use `expect(...).to.throw()` because what this parser throws isn't
+# really an `Error`, and converting it to a string (as chai does) fails.
+expectParseError = (text) ->
+  error = null
+  try
+    jp.parse text
+  catch e
+    error = e
+  expect(error, "error from parsing `#{text}`").not.to.be.null
+  expect(error.message).to.match(/^(Parse|Lexical) error on line/)
+
 
 describe "justification_parser", ->
   it "parses a simple justification", ->
@@ -19,7 +30,7 @@ describe "justification_parser", ->
     expect(result.rule.variant.side?).to.be.false
 
   it "throws on empty input", ->
-    expect( -> jp.parse "" ).to.throw
+    expectParseError ""
 
   it "allows you to use upper case", ->
     result = jp.parse "ELIM LEFT CONJUNCTION"
@@ -113,19 +124,23 @@ describe "justification_parser", ->
     expect(result.rule.connective).to.equal('and')
     expect(result.rule.variant.intronation).to.equal('elim')
 
-  it "throws without a variant specified", ->
-    expect(-> jp.parse "conjunction ").to.throw
+  it "accepts a connective without a variant specified", ->
+    # The grammar allows this; it's for the verifier to say whether a variant is needed.
+    result = jp.parse "conjunction "
+    expect(result.rule.connective).to.equal('and')
+    expect(result.rule.variant.intronation).to.be.null
+    expect(result.rule.variant.side).to.be.null
 
   it "throws given something incoherent", ->
-    expect(-> jp.parse "and or elim ").to.throw
+    expectParseError "and or elim "
 
   it "throws given something incoherent (version two)", ->
-    expect(-> jp.parse "and elim all ").to.throw
+    expectParseError "and elim all "
 
   it "doesn't throws without a variant specified if the rule doesn't require one", ->
-    expect(-> jp.parse "reit 44").not.to.throw
-    expect(-> jp.parse "premise ").not.to.throw
-    expect(-> jp.parse "assumption ").not.to.throw
+    expect(-> jp.parse "reit 44").not.to.throw()
+    expect(-> jp.parse "premise ").not.to.throw()
+    expect(-> jp.parse "assumption ").not.to.throw()
 
   it "recognizes 'premise' as a justification", ->
     j = jp.parse "this is a premise "

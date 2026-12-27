@@ -8,6 +8,7 @@ fol = require '../parser/awFOL'
 util = require('../util')
 match = require '../match'
 normalForm = require('../normal_form')
+evaluate = require('../evaluate').evaluate
 
 # some handy FOL objects (defining these presupposes that some of the tests below work ...)
 PROP_A = fol.parse "A"
@@ -307,10 +308,20 @@ describe 'substitute', ->
         
     it "does replace_double_arrow", ->
       expression = fol.parse '(A ↔ B) ↔ (B and (A ↔ (A ↔ C)))'
-      doubleArrowSymbol = expression.type
+      # Check node types, not the string: the symbol used to display a double
+      # arrow is not the same as its type.
+      containsDoubleArrow = (e) ->
+        finder = (part) -> if part?.type is 'double_arrow' then true else undefined
+        return util.find(e, finder) is true
+      expect(containsDoubleArrow expression).to.be.true  # Test the test.
+      original = util.cloneExpression expression
       result = substitute.doSubRecursive expression, substitute.subsForPNF.replace_double_arrow
-      resultString = util.expressionToString result
-      expect(resultString.indexOf(doubleArrowSymbol)).to.equal(-1)
+      expect(containsDoubleArrow result).to.be.false
+      for A in [true, false]
+        for B in [true, false]
+          for C in [true, false]
+            world = {A, B, C}
+            expect(evaluate(result, world), JSON.stringify(world)).to.equal(evaluate(original, world))
     
     it "does not_all substitution", ->
       sub = substitute.subsForPNF.not_all
@@ -340,8 +351,40 @@ describe 'substitute', ->
       expectedResult = fol.parse 'all z (exists x F(x) or G(z))'
       expect(util.areIdenticalExpressions(result, expectedResult)).to.be.true
     
-    it "does not alter the truth table of propositional sentences"
-    # TODO (can't yet because don't have truth tables)
+    describe "does not alter the truth table of propositional sentences", ->
+      # Each side of a substitution is a schema, so checking every assignment of
+      # truth values to its expression variables covers all of its instances.
+      checkSub = (sub) ->
+        names = _.uniq( util.listMetaVariableNamesAsList(sub.from).concat(util.listMetaVariableNamesAsList(sub.to)) )
+        expect(names).not.to.be.empty
+        for row in [0...(1 << names.length)]
+          matches = {}
+          for name, idx in names
+            matches[name] = fol.parse( if row & (1 << idx) then 'true' else 'false' )
+          from = match.apply util.cloneExpression(sub.from), matches
+          to = match.apply util.cloneExpression(sub.to), matches
+          message = "#{util.expressionToString from} becomes #{util.expressionToString to}"
+          expect(evaluate(from, {}), message).to.equal(evaluate(to, {}))
+
+      propositionalSubsForPNF = [
+        'replace_arrow', 'replace_double_arrow'
+        'demorgan1', 'demorgan2', 'dbl_neg'
+        'cnf_left', 'cnf_right'
+      ]
+      for name in propositionalSubsForPNF
+        do (name) ->
+          it "(subsForPNF.#{name})", ->
+            checkSub substitute.subsForPNF[name]
+
+      # `identity` involves terms; `not_true` and `not_false` have no variables.
+      for own name, sub of substitute.subs_eliminate_redundancy when not (name in ['identity', 'not_true', 'not_false'])
+        do (name, sub) ->
+          it "(subs_eliminate_redundancy.#{name})", ->
+            checkSub sub
+      it "(subs_eliminate_redundancy.not_true and .not_false)", ->
+        for name in ['not_true', 'not_false']
+          sub = substitute.subs_eliminate_redundancy[name]
+          expect(evaluate(sub.from, {}), name).to.equal(evaluate(sub.to, {}))
 
 
   describe 'subs_eliminate_redundancy', ->
