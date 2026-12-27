@@ -14,6 +14,17 @@ util = require '../../util'
 #   `assert.deepEqual util.delExtraneousProperties(fol.parse("A and B").left), util.delExtraneousProperties(fol.parse("A"))`
 #
 
+# We can't use `expect(...).to.throw()` because what this parser throws isn't
+# really an `Error`, and converting it to a string (as chai does) fails.
+expectParseError = (text) ->
+  error = null
+  try
+    fol.parse text
+  catch e
+    error = e
+  expect(error, "error from parsing `#{text}`").not.to.be.null
+  expect(error.message).to.match(/^(Parse|Lexical) error on line/)
+
 
 describe 'tellerFOL', ->
   describe 'parse', ->
@@ -47,7 +58,7 @@ describe 'tellerFOL', ->
       assert.deepEqual util.delExtraneousProperties(res.right), util.delExtraneousProperties(fol.parse "not B")
 
     it '"A arrow B arrow C" should throw', ->
-      expect( -> fol.parse "A arrow B arrow C").to.throw
+      expectParseError "A arrow B arrow C"
             
     it 'should parse "A arrow B and C" so that arrow has widest scope', ->
       res = fol.parse("A arrow B and C")
@@ -218,9 +229,12 @@ describe 'tellerFOL', ->
       
   describe "parse (don't interfere with assumptions needed elsewhere)", ->
     it "should not recognise xx1 as a variable in predicates", ->
-      expect(-> fol.parse "Fxx1").to.throw
+      # This does parse, but as a two-place predicate with variables x and x1.
+      result = fol.parse "Fxx1"
+      expect(result.type).to.equal('predicate')
+      expect(term.name for term in result.termlist).to.deep.equal(['x', 'x1'])
     it "should not recognise xx1 as a variable in quantifier expressions", ->
-      expect(-> fol.parse "(all xx1) P").to.throw
+      expectParseError "(all xx1) P"
     
   describe "boxes at the start of expressions", ->
     it "recognises boxes", ->

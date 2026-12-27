@@ -48,8 +48,12 @@ describe 'evaluate.evaluate', ->
     result = evaluate("true ↑ false", {})
     assert.equal result, true
 
-  it 'should evaluate "true ↔ true"', ->
-    res = evaluate("true ↔ true", {})
+  it 'should evaluate "false ↔ true"', ->
+    res = evaluate("false ↔ true", {})
+    assert.equal res, false
+
+  it 'should evaluate "false ↔ false"', ->
+    res = evaluate("false ↔ false", {})
     assert.equal res, true
 
 
@@ -103,8 +107,8 @@ describe 'evaluate.evaluate', ->
     res = evaluate("some(x) F(x)", {domain:[1,2,3], predicates:{F:[[1],[3],[2]]}, names:{a:1, b:2}})
     assert.equal res, true
     
-  it 'should evaluate "all(x) some(y) Loves(y,x)"', ->
-    res = evaluate("all(x) F(x)", {domain:[1,2,3], predicates:{Loves:[[1,2],[2,3]]}, names:{a:1, b:2}})
+  it 'should evaluate "all(x) some(y) Loves(y,x)" (when this is false)', ->
+    res = evaluate("all(x) some(y) Loves(y,x)",{domain:[1,2,3], predicates:{Loves:[[1,2],[2,3]]}, names:{a:1, b:2}})
     expect(res).to.be.false
     
   it 'should evaluate "all(x) all(y) Loves(y,x)" (when this is true)', ->
