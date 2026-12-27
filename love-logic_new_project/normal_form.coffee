@@ -166,6 +166,13 @@ arePNFExpressionsEquivalent = (left, right) ->
   right = eliminateRedundancyInPNF(right)
   right = sortPNFExpression(right)
   sortIdentityStatements(right)
+  # A free x1 on the left could otherwise match a bound x1 on the right
+  # once the prefixes are removed, making equivalence depend on argument order.
+  prefix = right
+  while prefix.boundVariable?
+    return false if isVariableFree(prefix.boundVariable.name, left)
+    prefix = prefix.left
+
   pattern = renameVariables left, 'τ'
   patternCore = removeQuantifiers pattern
   rightCore = removeQuantifiers right

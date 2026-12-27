@@ -416,6 +416,14 @@ describe "normalForm", ->
       
     
   describe "arePNFExpressionsEquivalent", ->
+    it "does not confuse a free variable with a generated bound name", ->
+      open = fol.parse "all x R(x,x1)"
+      closed = fol.parse "all y R(y,y)"
+      renamed = fol.parse "all z R(z,x1)"
+      expect(normalForm.areExpressionsEquivalent(open, closed)).to.be.false
+      expect(normalForm.areExpressionsEquivalent(closed, open)).to.be.false
+      expect(normalForm.areExpressionsEquivalent(open, renamed)).to.be.true
+
     it "should say true and true are equivalent", ->
       e1 = fol.parse 'true'
       e2 = fol.parse 'true'
