@@ -600,8 +600,10 @@ exports.expressionTypes = expressionTypes
 
 termTypes = [
   'name'
+  'name_hat'
   'variable'
   'term_metavariable'
+  'term_metavariable_hat'
 ]
 exports.termTypes = termTypes
 

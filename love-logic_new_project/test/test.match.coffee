@@ -1253,5 +1253,19 @@ describe "match (module)", ->
       result = match.apply pattern, matches
       expectedResult = fol.parse '[a] Loves(a,b)'
       expect(util.areIdenticalExpressions(result, expectedResult)).to.be.true
+
+  describe 'substitutions on atomic sentences, identity subs, and hatted names', ->
+    it "matches a sentence substitution on an atomic sentence without looping", ->
+      expect(match.find(fol.parse('B'), fol.parse('A[A-->B]'))).not.to.be.false
+      expect(match.find(fol.parse('A'), fol.parse('A[A-->B]'))).not.to.be.false
+      expect(match.find(fol.parse('C'), fol.parse('A[A-->B]'))).to.be.false
+
+    it "handles an identity substitution on a sub-term without overflowing the stack", ->
+      pattern = fol.parse 'a=b'
+      pattern.termlist[0].substitutions = fol.parse('φ[a-->a]').substitutions
+      expect(match.find(fol.parse('a=b'), pattern)).not.to.be.false
+
+    it "substitutes hatted names in Teller dialect", ->
+      expect(match.find(tellerFOL.parse('Fb'), tellerFOL.parse('Fa^[a^-->b]'))).not.to.be.false
       
 

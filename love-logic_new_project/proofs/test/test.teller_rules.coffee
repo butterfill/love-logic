@@ -398,3 +398,10 @@ describe "teller_rules", ->
       6. Ga^ ⊃ Fa^      // arrow intro 3-5
       7. (∀x)(Gx ⊃ Fx)  // all intro 6
     ''', true)
+  it "verifies identity elimination with hatted names", ->
+    testProof('''
+      1. a^=b         // premise
+      2. Fa^          // premise
+      3. ---
+      4. Fb           // =elim 1, 2
+    ''', true)
