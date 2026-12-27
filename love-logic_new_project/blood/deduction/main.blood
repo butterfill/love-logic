@@ -1,0 +1,398 @@
+namespace deduction
+
+// The JSON boundary. README.md documents the request and response shapes.
+
+pub struct BadRequest {
+    pub why: str
+}
+
+/// Answers one JSON request with one JSON response; any failure is `{"error":"message"}`.
+pub fn dispatch(input: str) -> str {
+    try { answer(input)? } catch {
+        BadRequest { why } => {
+            let w = std.json.Writer.new()
+            w.begin_object()
+            w.field_str("error", why)
+            w.end_object()
+            w.finish()
+        }
+    }
+}
+
+fn answer(input: str) -> str fails { BadRequest } {
+    let bytes = std.bytes.of_str(input)
+    let req = try { std.json.decode_value_bytes(bytes, std.json.MAX_VALUE_DEPTH)? } catch {
+        std.json.Bad { .. } => { fail BadRequest { why: "invalid JSON, or nested too deeply" } }
+    }
+    let w = World { p: new_pool(), items: [], ticks: [], msgs: [], need: 0 }
+    read_items(mut w, req)?
+    let n = w.items.len()
+    read_ticks(mut w, req)?
+    let ms = read_matches(mut w.p, req.get_view("matches"))?
+    let line = ref_at(req, "line", n)?
+    let op = text_at(req, "op")
+    if op != "linesContain" && line == 0 { fail BadRequest { why: "missing line" } }
+    let ok = false
+    let got: Option<Vec<Bind>> = .None
+    if op == "check" {
+        let r = read_rule(mut w.p, req.get_view("rule"))?
+        got = check_rule(mut w, r, line)
+        ok = got.is_some()
+    } else if op == "requirement" {
+        let r = read_req(mut w.p, req.get_view("requirement"))?
+        got = check_req(mut w, r, line, ms)
+        ok = got.is_some()
+    } else if op == "where" {
+        let c = read_where(mut w.p, req.get_view("where"))?
+        got = check_where(mut w, c, num_at(req, "ruleId"), line, ms)
+        ok = got.is_some()
+    } else if op == "linesContain" {
+        let lines = refs_at(req, "lines", n)?
+        let pats = read_nodes(mut w.p, req.get_view("patterns"))?
+        got = lines_contain(mut w, lines, pats, pats.len(), ms)
+        ok = got.is_some()
+    } else if op == "nameAbove" {
+        let name = intern(mut w.p, text_at(req, "name"))
+        ok = name_above(w, name, line)
+    } else if op == "tickEverywhere" || op == "tickInLines" {
+        if w.ticks.len() == 0 { fail BadRequest { why: "missing ticks" } }
+        if op == "tickEverywhere" { ok = tick_everywhere(mut w, line, 0) } else {
+            let lines = refs_at(req, "lines", n)?
+            ok = tick_in(mut w, line, 0, lines)
+        }
+    } else {
+        fail BadRequest { why: "unknown op: $op" }
+    }
+    let out = std.json.Writer.new()
+    out.begin_object()
+    if w.need != 0 {
+        out.field_u64("need", w.need)
+        out.end_object()
+        return out.finish()
+    }
+    out.field_bool("ok", ok)
+    if got is .Some(found) {
+        out.key("matches")
+        out.begin_object()
+        for b in found {
+            out.key(w.p.syms[b.name])
+            write_node(w.p, b.id, mut out)
+        }
+        out.end_object()
+    }
+    out.key("messages")
+    out.begin_array()
+    for m in w.msgs {
+        out.begin_object()
+        out.field_u64("line", m.line)
+        out.field_str("text", m.text)
+        out.field_bool("ifNone", m.soft)
+        out.end_object()
+    }
+    out.end_array()
+    out.end_object()
+    out.finish()
+}
+
+fn text_at(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" }
+}
+
+fn num_at(v: std.json.Value, key: str) -> u64 {
+    if v.get_view(key) is .Some(x) { x.as_u64() ?? 0 } else { 0 }
+}
+
+fn flag_at(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+/// An item id, which must be 0 (none) or below `n`.
+fn ref_at(v: std.json.Value, key: str, n: u64) -> u64 fails { BadRequest } {
+    let i = num_at(v, key)
+    if i != 0 && i >= n { fail BadRequest { why: "$key refers to a missing item" } }
+    i
+}
+
+fn refs_at(v: std.json.Value, key: str, n: u64) -> Vec<u64> fails { BadRequest } {
+    let out: Vec<u64> = []
+    if v.get_view(key) is .Some(xs) {
+        for i in 0..xs.len() {
+            if xs.at_view(i) is .Some(x) {
+                let id = x.as_u64() ?? 0
+                if id == 0 || id >= n { fail BadRequest { why: "$key refers to a missing item" } }
+                out.push(id)
+            }
+        }
+    }
+    out
+}
+
+fn read_items(mut w: World, req: std.json.Value) fails { BadRequest } {
+    w.items.push(Item { number: "" })
+    let .Some(xs) = req.get_view("items") else { return }
+    let n = xs.len() + 1
+    for i in 0..xs.len() {
+        let .Some(x) = xs.at_view(i) else { continue }
+        let uses: Vec<RuleUse> = []
+        if x.get_view("rulesChecked") is .Some(us) {
+            for j in 0..us.len() {
+                if us.at_view(j) is .Some(u) {
+                    let ms = read_matches(mut w.p, u.get_view("matches"))?
+                    uses.push(RuleUse { rule: num_at(u, "rule"), ms: ms })
+                }
+            }
+        }
+        let ty = text_at(x, "type")
+        let parent = ref_at(x, "parent", n)?
+        let prev = ref_at(x, "prev", n)?
+        // Parents and predecessors come first, so walking up a proof always ends.
+        if parent > i || prev > i { fail BadRequest { why: "items are out of order" } }
+        let content = refs_at(x, "content", n)?
+        for c in content {
+            if c <= i + 1 { fail BadRequest { why: "items are out of order" } }
+        }
+        let sentence = read_node(mut w.p, x.get_view("sentence"))?
+        w.items.push(Item {
+            is_line: ty == "line",
+            is_block: ty == "block",
+            parent: parent,
+            prev: prev,
+            has_next: flag_at(x, "hasNext"),
+            sentence: if sentence == NULL { 0 } else { sentence },
+            number: text_at(x, "number"),
+            premise: flag_at(x, "premise"),
+            decomposable: flag_at(x, "decomposable"),
+            closed: flag_at(x, "closed"),
+            checked: x.get_view("rulesChecked").is_some(),
+            tried: flag_at(x, "tried"),
+            content: content,
+            cites: refs_at(x, "cites", n)?,
+            blocks: refs_at(x, "blocks", n)?,
+            cited_by: refs_at(x, "citedBy", n)?,
+            uses: uses,
+        })
+    }
+}
+
+fn read_ticks(mut w: World, req: std.json.Value) fails { BadRequest } {
+    let n = w.items.len()
+    let .Some(xs) = req.get_view("ticks") else { return }
+    for i in 0..xs.len() {
+        let .Some(x) = xs.at_view(i) else { continue }
+        let kind_text = text_at(x, "kind")
+        let kind: TickKind = if kind_text == "some" { .Some } else if kind_text == "all" { .All } else if kind_text == "each" { .Each } else if kind_text == "always" { .Always } else {
+            fail BadRequest { why: "unknown tick kind: $kind_text" }
+        }
+        let rules: Vec<u64> = []
+        if x.get_view("rules") is .Some(rs) {
+            for j in 0..rs.len() {
+                if rs.at_view(j) is .Some(r) { rules.push(r.as_u64() ?? 0) }
+            }
+        }
+        let from_ = read_node(mut w.p, x.get_view("from"))?
+        let to_ = read_node(mut w.p, x.get_view("to"))?
+        if kind == TickKind.Each && (from_ <= NULL || to_ <= NULL) { fail BadRequest { why: "tick needs from and to" } }
+        let var = intern(mut w.p, text_at(x, "var"))
+        w.ticks.push(Tick { item: ref_at(x, "item", n)?, kind: kind, rules: rules, from_: from_, to_: to_, var: var })
+    }
+}
+
+fn read_matches(mut p: Pool, v: Option<view std.json.Value>) -> Vec<Bind> fails { BadRequest } {
+    let out: Vec<Bind> = []
+    let .Some(m) = v else { return out }
+    match m {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let name = intern(mut p, keys.get(i))
+                let id = read_value(mut p, values.get(i))?
+                out.push(Bind { name: name, id: id })
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn read_rule(mut p: Pool, v: Option<view std.json.Value>) -> Rule fails { BadRequest } {
+    let .Some(r) = v else { fail BadRequest { why: "missing rule" } }
+    let to_: Vec<Req> = []
+    if r.get_view("to") is .Some(t) {
+        if !t.is_null() { to_.push(read_req(mut p, .Some(t))?) }
+    }
+    let wheres: Vec<Where> = []
+    if r.get_view("where") is .Some(ws) {
+        for i in 0..ws.len() {
+            wheres.push(read_where(mut p, ws.at_view(i))?)
+        }
+    }
+    Rule { id: num_at(r, "id"), name: text_at(r, "name"), from_: read_reqs(mut p, r.get_view("from"))?, to_: to_, wheres: wheres }
+}
+
+fn read_reqs(mut p: Pool, v: Option<view std.json.Value>) -> Vec<Req> fails { BadRequest } {
+    let out: Vec<Req> = []
+    if v is .Some(xs) {
+        for i in 0..xs.len() {
+            out.push(read_req(mut p, xs.at_view(i))?)
+        }
+    }
+    out
+}
+
+fn read_where(mut p: Pool, v: Option<view std.json.Value>) -> Where fails { BadRequest } {
+    let .Some(c) = v else { fail BadRequest { why: "missing where" } }
+    let kind_text = text_at(c, "kind")
+    let kind: WhereKind = if kind_text == "previousLineMatches" { .PrevMatches } else if kind_text == "previousLineCitesSameLines" { .PrevCitesSame } else if kind_text == "everyConstant" { .EveryConstant } else {
+        fail BadRequest { why: "unknown where: $kind_text" }
+    }
+    let pat = read_node(mut p, c.get_view("pattern"))?
+    if kind == WhereKind.PrevMatches && pat <= NULL { fail BadRequest { why: "missing pattern" } }
+    Where { kind: kind, pat: pat, var: intern(mut p, text_at(c, "name")) }
+}
+
+fn read_req(mut p: Pool, v: Option<view std.json.Value>) -> Req fails { BadRequest } {
+    let .Some(r) = v else { fail BadRequest { why: "missing requirement" } }
+    let kind_text = text_at(r, "kind")
+    let kind: ReqKind = match kind_text {
+        "matches" => .Matches,
+        "replace" => .Replace,
+        "premise" => .Premise,
+        "premiseInTreeProof" => .TreePremise,
+        "closeBranch" => .Close,
+        "openBranch" => .Open,
+        "subproof" => .Subproof,
+        _ => { fail BadRequest { why: "unknown requirement: $kind_text" } }
+    }
+    let checks: Vec<Check> = []
+    if r.get_view("checks") is .Some(cs) {
+        for i in 0..cs.len() {
+            let .Some(c) = cs.at_view(i) else { continue }
+            let check_text = text_at(c, "kind")
+            let ck: CheckKind = match check_text {
+                "isNewName" => .NewName,
+                "isNotInAnyUndischargedPremise" => .NotInPremise,
+                "doesNotContainName" => .NotContain,
+                "isName" => .IsName,
+                "branches" => .Branches,
+                "doesntBranch" => .NoBranch,
+                _ => { fail BadRequest { why: "unknown check: $check_text" } }
+            }
+            let name = read_node(mut p, c.get_view("name"))?
+            if name <= NULL && ck != CheckKind.Branches && ck != CheckKind.NoBranch { fail BadRequest { why: "$check_text needs a name" } }
+            checks.push(Check { kind: ck, name: name })
+        }
+    }
+    let pat = read_node(mut p, r.get_view("pattern"))?
+    let from_ = read_node(mut p, r.get_view("from"))?
+    let to_ = read_node(mut p, r.get_view("to"))?
+    if (kind == ReqKind.Matches || kind == ReqKind.Replace) && pat <= NULL { fail BadRequest { why: "$kind_text needs a pattern" } }
+    if kind == ReqKind.Replace && (from_ <= NULL || to_ <= NULL) { fail BadRequest { why: "replace needs from and to" } }
+    let parts = read_reqs(mut p, r.get_view("parts"))?
+    if kind == ReqKind.Subproof && parts.len() != 2 { fail BadRequest { why: "subproof needs two parts" } }
+    Req { kind: kind, text: text_at(r, "text"), pat: pat, from_: from_, to_: to_, checks: checks, parts: parts, contains: read_nodes(mut p, r.get_view("contains"))? }
+}
+
+fn read_nodes(mut p: Pool, v: Option<view std.json.Value>) -> Vec<u64> fails { BadRequest } {
+    let out: Vec<u64> = []
+    if v is .Some(xs) {
+        for i in 0..xs.len() {
+            let id = read_node(mut p, xs.at_view(i))?
+            if id <= NULL { fail BadRequest { why: "expected an expression" } }
+            out.push(id)
+        }
+    }
+    out
+}
+
+fn read_node(mut p: Pool, v: Option<view std.json.Value>) -> u64 fails { BadRequest } {
+    if v is .Some(x) { read_value(mut p, x)? } else { 0 }
+}
+
+fn read_list(mut p: Pool, v: Option<view std.json.Value>) -> u64 fails { BadRequest } {
+    let .Some(xs) = v else { return 0 }
+    if xs.is_null() { return 0 }
+    if !xs.is_array() { fail BadRequest { why: "expected a list of expressions" } }
+    let out: Vec<u64> = []
+    for i in 0..xs.len() {
+        out.push(read_node(mut p, xs.at_view(i))?)
+    }
+    add_list(mut p, move out)
+}
+
+fn read_sym(mut p: Pool, v: std.json.Value, key: str) -> u64 {
+    let .Some(x) = v.get_view(key) else { return 0 }
+    let .Some(s) = x.as_str() else { return 0 }
+    intern(mut p, s)
+}
+
+fn read_value(mut p: Pool, v: std.json.Value) -> u64 fails { BadRequest } {
+    if v.is_null() { return NULL }
+    if !v.is_object() { fail BadRequest { why: "expected an expression" } }
+    let value: u64 = 0
+    if v.get_view("value") is .Some(x) {
+        // Kept as JSON text, so that `false` and `"false"` stay different.
+        if !x.is_null() { value = intern(mut p, x.encode()) }
+    }
+    let n = Node {
+        ty: read_sym(mut p, v, "type"),
+        name: read_sym(mut p, v, "name"),
+        letter: read_sym(mut p, v, "letter"),
+        value: value,
+        from_: read_node(mut p, v.get_view("from"))?,
+        to_: read_node(mut p, v.get_view("to"))?,
+        boxed: read_node(mut p, v.get_view("box"))?,
+        term: read_node(mut p, v.get_view("term"))?,
+        bound: read_node(mut p, v.get_view("boundVariable"))?,
+        left: read_node(mut p, v.get_view("left"))?,
+        right: read_node(mut p, v.get_view("right"))?,
+        terms: read_list(mut p, v.get_view("termlist"))?,
+        subs: read_list(mut p, v.get_view("substitutions"))?,
+    }
+    if n.boxed == NULL { n.boxed = 0 }
+    if n.ty == 0 { fail BadRequest { why: "expression without a type" } }
+    if n.ty == T_SUBSTITUTION && (n.from_ <= NULL || n.to_ == 0) { fail BadRequest { why: "incomplete substitution" } }
+    add(mut p, n)
+}
+
+fn write_child(p: Pool, key: str, id: u64, mut out: std.json.Writer) {
+    if id == 0 { return }
+    out.key(key)
+    write_node(p, id, mut out)
+}
+
+fn write_list(p: Pool, key: str, id: u64, mut out: std.json.Writer) {
+    if id == 0 { return }
+    out.key(key)
+    out.begin_array()
+    for x in p.lists[id] { write_node(p, x, mut out) }
+    out.end_array()
+}
+
+fn write_node(p: Pool, id: u64, mut out: std.json.Writer) {
+    if id <= NULL {
+        out.null()
+        return
+    }
+    let n = p.nodes[id]
+    out.begin_object()
+    write_list(p, "substitutions", n.subs, mut out)
+    write_child(p, "from", n.from_, mut out)
+    write_child(p, "to", n.to_, mut out)
+    write_child(p, "box", n.boxed, mut out)
+    write_child(p, "term", n.term, mut out)
+    write_child(p, "boundVariable", n.bound, mut out)
+    write_list(p, "termlist", n.terms, mut out)
+    write_child(p, "left", n.left, mut out)
+    write_child(p, "right", n.right, mut out)
+    out.field_str("type", p.syms[n.ty])
+    if n.name != 0 { out.field_str("name", p.syms[n.name]) }
+    if n.letter != 0 { out.field_str("letter", p.syms[n.letter]) }
+    if n.value != 0 {
+        let text = p.syms[n.value]
+        out.key("value")
+        if text == "true" { out.bool(true) } else if text == "false" { out.bool(false) } else {
+            let s = std.json.decode<str>(text) ?? text
+            out.str(s)
+        }
+    }
+    out.end_object()
+}

@@ -1,0 +1,241 @@
+// JSON at the package boundary. Strings are decoded to, and encoded from, UTF-16
+// units so that lone surrogates survive in both directions, which `str` cannot do.
+namespace blocks
+
+pub struct BadRequest {
+    pub message: str
+}
+
+/// The value of a request field: only the kinds some method takes.
+pub enum Field {
+    Null
+    Bool { value: bool }
+    Text { units: Vec<u32> }
+    Lines { lines: Vec<Vec<u32>> }
+}
+
+pub struct Entry {
+    pub key: str
+    pub value: Field
+}
+
+priv fn push_scalar(mut out: Vec<u32>, c: u32) {
+    if c >= 0x10000 {
+        out.push(0xd800 + ((c - 0x10000) >> 10))
+        out.push(0xdc00 + ((c - 0x10000) & 0x3ff))
+    } else {
+        out.push(c)
+    }
+}
+
+pub fn units_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() { push_scalar(mut out, c) }
+    out
+}
+
+priv fn skip_space(src: [u32], mut at: u64) {
+    while at < src.len() && (src[at] == 32 || src[at] == 10 || src[at] == 13 || src[at] == 9) { at += 1 }
+}
+
+priv fn malformed() -> BadRequest { BadRequest { message: "malformed JSON request" } }
+
+priv fn expect(src: [u32], mut at: u64, c: u32) fails { BadRequest } {
+    if at >= src.len() || src[at] != c { fail malformed() }
+    at += 1
+}
+
+priv fn hex(c: u32) -> u32 fails { BadRequest } {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    fail malformed()
+}
+
+priv fn read_string(src: [u32], mut at: u64) -> Vec<u32> fails { BadRequest } {
+    expect(src, mut at, '"')?
+    let out: Vec<u32> = []
+    while at < src.len() {
+        let c = src[at]
+        at += 1
+        if c == '"' { return out }
+        if c < 32 { fail malformed() }
+        if c != '\\' {
+            out.push(c)
+            continue
+        }
+        if at >= src.len() { fail malformed() }
+        let e = src[at]
+        at += 1
+        if e == '"' || e == '\\' || e == '/' {
+            out.push(e)
+        } else if e == 'b' {
+            out.push(8)
+        } else if e == 'f' {
+            out.push(12)
+        } else if e == 'n' {
+            out.push(10)
+        } else if e == 'r' {
+            out.push(13)
+        } else if e == 't' {
+            out.push(9)
+        } else if e == 'u' {
+            if at + 4 > src.len() { fail malformed() }
+            let unit: u32 = 0
+            for i in 0..4 { unit = unit * 16 + hex(src[at + i])? }
+            at += 4
+            out.push(unit)
+        } else {
+            fail malformed()
+        }
+    }
+    fail malformed()
+}
+
+priv fn read_word(src: [u32], mut at: u64, word: str) fails { BadRequest } {
+    for i in 0..word.len() { expect(src, mut at, word.byte(i).to_u32())? }
+}
+
+priv fn read_lines(src: [u32], mut at: u64) -> Vec<Vec<u32>> fails { BadRequest } {
+    let out: Vec<Vec<u32>> = []
+    expect(src, mut at, '[')?
+    skip_space(src, mut at)
+    if at < src.len() && src[at] == ']' {
+        at += 1
+        return out
+    }
+    while true {
+        skip_space(src, mut at)
+        out.push(read_string(src, mut at)?)
+        skip_space(src, mut at)
+        if at < src.len() && src[at] == ',' {
+            at += 1
+            continue
+        }
+        expect(src, mut at, ']')?
+        break
+    }
+    out
+}
+
+priv fn read_field(src: [u32], mut at: u64) -> Field fails { BadRequest } {
+    if at >= src.len() { fail malformed() }
+    let c = src[at]
+    if c == '"' { return Field.Text { units: read_string(src, mut at)? } }
+    if c == '[' { return Field.Lines { lines: read_lines(src, mut at)? } }
+    if c == 't' {
+        read_word(src, mut at, "true")?
+        return Field.Bool { value: true }
+    }
+    if c == 'f' {
+        read_word(src, mut at, "false")?
+        return Field.Bool { value: false }
+    }
+    read_word(src, mut at, "null")?
+    Field.Null
+}
+
+/// Read an object whose values are null, booleans, strings or lists of strings.
+pub fn read_request(input: str) -> Vec<Entry> fails { BadRequest } {
+    let src = units_of(input)
+    let at: u64 = 0
+    let out: Vec<Entry> = []
+    skip_space(src, mut at)
+    expect(src, mut at, '{')?
+    skip_space(src, mut at)
+    if at < src.len() && src[at] == '}' {
+        at += 1
+    } else {
+        while true {
+            skip_space(src, mut at)
+            let key = text_of(read_string(src, mut at)?)
+            skip_space(src, mut at)
+            expect(src, mut at, ':')?
+            skip_space(src, mut at)
+            let value = read_field(src, mut at)?
+            out.push(Entry { key: move key, value: move value })
+            skip_space(src, mut at)
+            if at < src.len() && src[at] == ',' {
+                at += 1
+                continue
+            }
+            expect(src, mut at, '}')?
+            break
+        }
+    }
+    skip_space(src, mut at)
+    if at != src.len() { fail malformed() }
+    out
+}
+
+priv fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xc0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xe0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    } else {
+        out.push_byte((0xf0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 63)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 63)).to_u8())
+        out.push_byte((0x80 | (c & 63)).to_u8())
+    }
+}
+
+/// Write units as a JSON string, escaping lone surrogates.
+pub fn write_units(mut out: std.bytes.Bytes, units: [u32]) {
+    let digits = "0123456789abcdef"
+    out.push_byte('"')
+    let i: u64 = 0
+    while i < units.len() {
+        let c = units[i]
+        i += 1
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c.to_u8())
+        } else if c >= 0xd800 && c < 0xdc00 && i < units.len() && units[i] >= 0xdc00 && units[i] < 0xe000 {
+            push_utf8(mut out, 0x10000 + ((c - 0xd800) << 10) + (units[i] - 0xdc00))
+            i += 1
+        } else if c < 32 || (c >= 0xd800 && c < 0xe000) {
+            out.push_str("\\u")
+            out.push_byte(digits.byte((c >> 12).to_u64()))
+            out.push_byte(digits.byte(((c >> 8) & 15).to_u64()))
+            out.push_byte(digits.byte(((c >> 4) & 15).to_u64()))
+            out.push_byte(digits.byte((c & 15).to_u64()))
+        } else {
+            push_utf8(mut out, c)
+        }
+    }
+    out.push_byte('"')
+}
+
+/// Units as text, for names; lone surrogates become U+FFFD.
+pub fn text_of(units: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < units.len() {
+        let c = units[i]
+        i += 1
+        if c >= 0xd800 && c < 0xdc00 && i < units.len() && units[i] >= 0xdc00 && units[i] < 0xe000 {
+            push_utf8(mut out, 0x10000 + ((c - 0xd800) << 10) + (units[i] - 0xdc00))
+            i += 1
+        } else if c >= 0xd800 && c < 0xe000 {
+            push_utf8(mut out, 0xfffd)
+        } else {
+            push_utf8(mut out, c)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn write_error(units: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"error\":")
+    write_units(mut out, units)
+    out.push_byte('}')
+    out.to_str() ?? "{\"error\":\"internal: invalid UTF-8\"}"
+}

@@ -1,0 +1,9 @@
+namespace deduction.cli
+
+/// Development harness: one request on stdin, one response on stdout.
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+        std.sys.Stdio.write_out(deduction.dispatch(input))?
+    }
+}

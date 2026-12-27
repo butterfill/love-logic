@@ -1,0 +1,190 @@
+// Block-structure half of proofs/block_parser.coffee.
+//
+// `Block` objects are cyclic and have methods, so they stay in JavaScript. The result here
+// is the sequence of steps that builds them, which index.cjs replays on a real `Block`:
+//
+//   {"indentation": <of the top block>, "steps": [
+//      ["line", {indentation, content, idx, type, originalText}],   block.newLine(line)
+//      ["open", <indentation>],                                     block = block.newBlock(..)
+//      ["close"] ]}                                                 block = block.close()
+namespace blocks
+
+/// What the JavaScript version would have thrown.
+pub struct ParseError {
+    pub message: Vec<u32>
+}
+
+priv struct Line {
+    indentation: Vec<u32>
+    content: Vec<u32>
+    kind: str
+}
+
+priv struct Builder {
+    out: std.bytes.Bytes
+    steps: u64
+    // Indentation of each open block, the top block first.
+    open: Vec<Vec<u32>>
+}
+
+priv fn next_step(mut b: Builder) {
+    if b.steps > 0 { b.out.push_byte(',') }
+    b.steps += 1
+}
+
+priv fn add_line(mut b: Builder, line: Line, original: [u32], idx: u64) {
+    next_step(mut b)
+    b.out.push_str("[\"line\",{\"indentation\":")
+    write_units(mut b.out, line.indentation)
+    b.out.push_str(",\"content\":")
+    write_units(mut b.out, line.content)
+    b.out.push_str(",\"idx\":")
+    b.out.push_u64(idx)
+    b.out.push_str(",\"type\":\"")
+    b.out.push_str(line.kind)
+    b.out.push_str("\",\"originalText\":")
+    write_units(mut b.out, original)
+    b.out.push_str("}]")
+}
+
+priv fn open_block(mut b: Builder, indentation: [u32]) {
+    next_step(mut b)
+    b.out.push_str("[\"open\",")
+    write_units(mut b.out, indentation)
+    b.out.push_byte(']')
+    let own: Vec<u32> = []
+    push_range(mut own, indentation, 0, indentation.len())
+    b.open.push(move own)
+}
+
+priv fn close_block(mut b: Builder) {
+    next_step(mut b)
+    b.out.push_str("[\"close\"]")
+    let last = b.open.len() - 1
+    b.open.truncate(last)
+}
+
+/// Indentation length of the current block.
+priv fn width(b: Builder) -> u64 { b.open[b.open.len() - 1].len() }
+
+priv fn bad_indentation(original: [u32], idx: u64) -> ParseError {
+    let message = units_of("Bad indentation at line $idx (")
+    push_range(mut message, original, 0, original.len())
+    let tail = units_of("). (It is indented to a level to which no earlier line is indented.)")
+    push_range(mut message, tail, 0, tail.len())
+    ParseError { message: move message }
+}
+
+/// Close blocks until one has indentation length `target`.
+priv fn close_to(mut b: Builder, target: u64, original: [u32], idx: u64) fails { ParseError } {
+    while target < width(b) {
+        // Closing the top block leaves none.
+        if b.open.len() == 1 { fail bad_indentation(original, idx) }
+        close_block(mut b)
+    }
+    if target != width(b) { fail bad_indentation(original, idx) }
+}
+
+priv fn has_bar(units: [u32]) -> bool {
+    for i in 0..units.len() {
+        if units[i] == BAR { return true }
+    }
+    false
+}
+
+priv fn bars_only(units: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..units.len() {
+        if !is_space(units[i]) { out.push(units[i]) }
+    }
+    out
+}
+
+pub fn split_lines(text: [u32]) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    let line: Vec<u32> = []
+    for i in 0..text.len() {
+        if text[i] == 10 {
+            out.push(std.mem.take(mut line))
+        } else {
+            line.push(text[i])
+        }
+    }
+    out.push(move line)
+    out
+}
+
+/// The JSON steps that build the block for `source`.
+pub fn parse_lines(source: Vec<Vec<u32>>) -> str fails { ParseError } {
+    if source.is_empty() { return "{\"indentation\":\"\",\"steps\":[]}" }
+
+    let numbers_last = indentation_first(source)
+    let lines: Vec<Line> = []
+    let using_bars = false
+    for k in 0..source.len() {
+        let parts = split_line(source[k], numbers_last)
+        if has_bar(parts.indentation) { using_bars = true }
+        let kind = line_type(parts.content)
+        lines.push(Line { indentation: parts.indentation.clone(), content: parts.content.clone(), kind: move kind })
+    }
+    if using_bars {
+        for k in 0..lines.len() {
+            let bars = bars_only(lines[k].indentation)
+            lines[k].indentation = move bars
+        }
+    }
+
+    let b = Builder { out: std.bytes.Bytes.new(), steps: 0, open: [lines[0].indentation.clone()] }
+    b.out.push_str("{\"indentation\":")
+    write_units(mut b.out, lines[0].indentation)
+    b.out.push_str(",\"steps\":[")
+
+    let at: u64 = 0
+    while at < lines.len() {
+        let blank = lines[at].kind == "blank_line"
+
+        // An ordinary line. With bars, a blank line has indentation like any other.
+        if lines[at].kind == "line" || (using_bars && blank) {
+            if lines[at].indentation.len() > width(b) { open_block(mut b, lines[at].indentation) }
+            close_to(mut b, lines[at].indentation.len(), source[at], at + 1)?
+            add_line(mut b, lines[at], source[at], at + 1)
+            at += 1
+            continue
+        }
+
+        // Dividers and branch markers cannot open or close a block.
+        if !blank {
+            add_line(mut b, lines[at], source[at], at + 1)
+            at += 1
+            continue
+        }
+
+        // A run of blank lines, indented with spaces.
+        let first = at
+        while at < lines.len() && lines[at].kind == "blank_line" { at += 1 }
+        let sibling: Option<Vec<u32>> = .None
+        let child = false
+        if b.open.len() > 1 {
+            if at == lines.len() {
+                // The original fails here too: it looks at the line after the blank ones.
+                fail ParseError { message: units_of("Cannot read properties of undefined (reading 'indentation')") }
+            }
+            let next = lines[at].indentation.len()
+            if next == width(b) {
+                // The blank lines separate two blocks, and belong to their parent.
+                sibling = .Some(b.open[b.open.len() - 1].clone())
+                close_block(mut b)
+            } else if next > width(b) {
+                child = true
+            } else {
+                close_to(mut b, next, source[first], first + 1)?
+            }
+        }
+        for k in first..at { add_line(mut b, lines[k], source[k], k + 1) }
+        if sibling is .Some(indentation) { open_block(mut b, indentation) }
+        if child { open_block(mut b, lines[at].indentation) }
+    }
+    while b.open.len() > 1 { close_block(mut b) }
+    b.out.push_str("]}")
+    b.out.to_str() ?? "{\"error\":\"internal: invalid UTF-8\"}"
+}

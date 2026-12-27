@@ -1,0 +1,508 @@
+namespace deduction
+
+// Expressions live in an append-only pool and are never mutated, so sharing an id is
+// as good as the deep clones made by util.coffee. Id 0 means "attribute absent" and
+// NULL is JavaScript's `null` (as in `ψ[α-->null]`); the distinction matters because
+// util.walkCompare tests attribute presence.
+
+pub const NULL: u64 = 1
+
+// Interned type names: positions are fixed by `Pool.new`.
+pub const T_EXPR_VAR: u64 = 1
+pub const T_TERM_VAR: u64 = 2
+pub const T_TERM_VAR_HAT: u64 = 3
+pub const T_NAME: u64 = 4
+pub const T_NAME_HAT: u64 = 5
+pub const T_VARIABLE: u64 = 6
+pub const T_LETTER: u64 = 7
+pub const T_SUBSTITUTION: u64 = 8
+pub const T_BOX: u64 = 9
+pub const T_IDENTITY: u64 = 10
+pub const T_NOT: u64 = 11
+
+@derive(Copy, Eq)
+pub struct Node {
+    pub ty: u64 = 0
+    pub name: u64 = 0
+    pub letter: u64 = 0
+    pub value: u64 = 0
+    pub from_: u64 = 0
+    pub to_: u64 = 0
+    pub boxed: u64 = 0
+    pub term: u64 = 0
+    pub bound: u64 = 0
+    pub left: u64 = 0
+    pub right: u64 = 0
+    pub terms: u64 = 0
+    pub subs: u64 = 0
+}
+
+@derive(Copy)
+pub struct Bind {
+    pub name: u64
+    pub id: u64
+}
+
+pub struct Pool {
+    pub nodes: Vec<Node>
+    pub lists: Vec<Vec<u64>>
+    pub syms: Vec<str>
+    pub index: Map<str, u64>
+    pub nulled: bool
+}
+
+pub fn new_pool() -> Pool {
+    let p = Pool { nodes: [], lists: [], syms: [], index: Map.new(), nulled: false }
+    p.nodes.push(Node { ty: 0 })
+    p.nodes.push(Node { ty: 0 })
+    p.lists.push([])
+    p.syms.push("")
+    let fixed: Vec<str> = ["expression_variable", "term_metavariable", "term_metavariable_hat", "name", "name_hat", "variable", "sentence_letter", "substitution", "box", "identity", "not"]
+    for s in fixed {
+        let _ = intern(mut p, s)
+    }
+    p
+}
+
+pub fn intern(mut p: Pool, s: str) -> u64 {
+    if p.index.lookup(s) is .Some(i) { return i }
+    let id = p.syms.len()
+    p.syms.push(s.clone())
+    p.index.insert(s.clone(), id)
+    id
+}
+
+pub fn add(mut p: Pool, n: Node) -> u64 {
+    p.nodes.push(n)
+    p.nodes.len() - 1
+}
+
+pub fn add_list(mut p: Pool, move v: Vec<u64>) -> u64 {
+    p.lists.push(move v)
+    p.lists.len() - 1
+}
+
+pub fn lookup(ms: Vec<Bind>, name: u64) -> u64 {
+    for b in ms {
+        if b.name == name { return b.id }
+    }
+    0
+}
+
+/// `util.areIdenticalExpressions`.
+pub fn same(p: Pool, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    if a <= NULL || b <= NULL { return false }
+    let x = p.nodes[a]
+    let y = p.nodes[b]
+    if x.ty != y.ty || x.name != y.name || x.letter != y.letter || x.value != y.value { return false }
+    same_list(p, x.subs, y.subs) && same(p, x.from_, y.from_) && same(p, x.to_, y.to_) && same(p, x.boxed, y.boxed) && same(p, x.term, y.term) && same(p, x.bound, y.bound) && same_list(p, x.terms, y.terms) && same(p, x.left, y.left) && same(p, x.right, y.right)
+}
+
+fn same_list(p: Pool, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    if a == 0 || b == 0 { return false }
+    let n = p.lists[a].len()
+    if n != p.lists[b].len() { return false }
+    for i in 0..n {
+        if !same(p, p.lists[a][i], p.lists[b][i]) { return false }
+    }
+    true
+}
+
+pub fn is_metavar(ty: u64) -> bool {
+    ty == T_EXPR_VAR || ty == T_TERM_VAR || ty == T_TERM_VAR_HAT
+}
+
+fn is_term(ty: u64) -> bool {
+    ty == T_NAME || ty == T_VARIABLE || ty == T_TERM_VAR
+}
+
+fn var_of(n: Node) -> u64 {
+    if n.ty == T_EXPR_VAR { n.letter } else { n.name }
+}
+
+pub fn without_box(mut p: Pool, id: u64) -> u64 {
+    if id <= NULL { return id }
+    let n = p.nodes[id]
+    if n.boxed == 0 { return id }
+    n.boxed = 0
+    add(mut p, n)
+}
+
+/// `match.findWithoutApplyingSubs`: `ms` gains bindings, and is junk after `false`.
+pub fn unify(mut p: Pool, e: u64, pat: u64, mut ms: Vec<Bind>) -> bool {
+    if e == 0 || pat == 0 { return e == pat }
+    let y = p.nodes[pat]
+    if is_metavar(y.ty) {
+        let v = var_of(y)
+        let old = lookup(ms, v)
+        if old != 0 { return same(p, e, old) }
+        if y.ty == T_TERM_VAR_HAT && p.nodes[e].ty != T_NAME_HAT { return false }
+        if y.boxed == 0 {
+            ms.push(Bind { name: v, id: e })
+            return true
+        }
+        let bare = without_box(mut p, e)
+        ms.push(Bind { name: v, id: bare })
+        let b = p.nodes[e].boxed
+        if b == 0 { return false }
+        return unify(mut p, b, y.boxed, mut ms)
+    }
+    if e == NULL || pat == NULL { return e == pat }
+    let x = p.nodes[e]
+    if x.ty != y.ty || x.name != y.name || x.letter != y.letter || x.value != y.value { return false }
+    unify_list(mut p, x.subs, y.subs, mut ms) && unify(mut p, x.from_, y.from_, mut ms) && unify(mut p, x.to_, y.to_, mut ms) && unify(mut p, x.boxed, y.boxed, mut ms) && unify(mut p, x.term, y.term, mut ms) && unify(mut p, x.bound, y.bound, mut ms) && unify_list(mut p, x.terms, y.terms, mut ms) && unify(mut p, x.left, y.left, mut ms) && unify(mut p, x.right, y.right, mut ms)
+}
+
+fn unify_list(mut p: Pool, a: u64, b: u64, mut ms: Vec<Bind>) -> bool {
+    if a == 0 || b == 0 { return a == b }
+    let xs = p.lists[a].clone()
+    let ys = p.lists[b].clone()
+    if xs.len() != ys.len() { return false }
+    for i in 0..xs.len() {
+        if !unify(mut p, xs[i], ys[i], mut ms) { return false }
+    }
+    true
+}
+
+@derive(Copy, Eq)
+pub enum Op {
+    Fill
+    Replace
+    RunSubs
+    Inward
+    AddTerm
+    AddSentence
+}
+
+/// What a rebuilding walk does at each node, after its children (`util.walkMutate`).
+pub struct Walk {
+    pub op: Op
+    pub ms: Vec<Bind> = []
+    pub a: u64 = 0
+    pub b: u64 = 0
+}
+
+fn walk(mut p: Pool, id: u64, w: Walk, in_sub: bool) -> u64 {
+    if id <= NULL { return id }
+    let n = p.nodes[id]
+    let m = n
+    m.boxed = walk(mut p, n.boxed, w, in_sub)
+    m.subs = walk_list(mut p, n.subs, w, true)
+    m.from_ = walk(mut p, n.from_, w, in_sub)
+    m.to_ = walk(mut p, n.to_, w, in_sub)
+    m.bound = walk(mut p, n.bound, w, in_sub)
+    m.terms = walk_list(mut p, n.terms, w, in_sub)
+    m.term = walk(mut p, n.term, w, in_sub)
+    m.left = walk(mut p, n.left, w, in_sub)
+    m.right = walk(mut p, n.right, w, in_sub)
+    let next = if m == n { id } else { add(mut p, m) }
+    visit(mut p, next, w, in_sub)
+}
+
+fn walk_list(mut p: Pool, id: u64, w: Walk, in_sub: bool) -> u64 {
+    if id == 0 { return 0 }
+    let xs = p.lists[id].clone()
+    let out: Vec<u64> = []
+    let changed = false
+    for x in xs {
+        let y = walk(mut p, x, w, in_sub)
+        if y != x { changed = true }
+        out.push(y)
+    }
+    if changed { add_list(mut p, move out) } else { id }
+}
+
+fn visit(mut p: Pool, id: u64, w: Walk, in_sub: bool) -> u64 {
+    let n = p.nodes[id]
+    match w.op {
+        .Fill => {
+            if !is_metavar(n.ty) { return id }
+            let b = lookup(w.ms, var_of(n))
+            if b == 0 { return id }
+            if b == NULL || (n.subs == 0 && n.boxed == 0) { return b }
+            let m = p.nodes[b]
+            if n.subs != 0 { m.subs = n.subs }
+            if n.boxed != 0 { m.boxed = n.boxed }
+            add(mut p, m)
+        }
+        .Replace => {
+            if in_sub || !same(p, id, w.a) { return id }
+            if w.b == NULL { p.nulled = true }
+            w.b
+        }
+        .RunSubs => {
+            if n.subs == 0 { return id }
+            let subs = p.lists[n.subs].clone()
+            n.subs = 0
+            let e = add(mut p, n)
+            for s in subs {
+                let sub = p.nodes[s]
+                e = walk(mut p, e, Walk { op: .Replace, a: sub.from_, b: sub.to_ }, false)
+            }
+            e
+        }
+        .Inward => {
+            if n.subs == 0 || is_term(n.ty) { return id }
+            let subs = p.lists[n.subs].clone()
+            n.subs = 0
+            let e = add(mut p, n)
+            for s in subs {
+                let sub = p.nodes[s]
+                if same(p, sub.from_, sub.to_) { continue }
+                let op: Op = if is_term(p.nodes[sub.from_].ty) { .AddTerm } else { .AddSentence }
+                e = walk(mut p, e, Walk { op: op, a: s }, false)
+            }
+            e
+        }
+        .AddTerm => if is_term(n.ty) && !in_sub { attach(mut p, id, w.a) } else { id },
+        .AddSentence => if (n.ty == T_LETTER || n.ty == T_EXPR_VAR) && !in_sub { attach(mut p, id, w.a) } else { id },
+    }
+}
+
+fn attach(mut p: Pool, id: u64, sub: u64) -> u64 {
+    let n = p.nodes[id]
+    let subs: Vec<u64> = []
+    if n.subs != 0 {
+        let s = p.nodes[sub]
+        let have = p.lists[n.subs].clone()
+        let dup = false
+        for h in have {
+            let o = p.nodes[h]
+            if same(p, o.from_, s.from_) && same(p, o.to_, s.to_) { dup = true }
+        }
+        // match.coffee replaces the whole list when the substitution is already there.
+        if !dup { subs = move have }
+    }
+    subs.push(sub)
+    n.subs = add_list(mut p, move subs)
+    add(mut p, n)
+}
+
+/// `match.apply`.
+pub fn fill(mut p: Pool, pat: u64, ms: Vec<Bind>) -> u64 {
+    walk(mut p, pat, Walk { op: .Fill, ms: ms.clone() }, false)
+}
+
+/// `substitute.applySubstitutions`: NULL when a `[a-->null]` substitution found its target.
+pub fn run_subs(mut p: Pool, id: u64) -> u64 {
+    p.nulled = false
+    let r = walk(mut p, id, Walk { op: .RunSubs }, false)
+    if p.nulled { NULL } else { r }
+}
+
+pub fn has_subs(p: Pool, id: u64) -> bool {
+    if id <= NULL { return false }
+    let n = p.nodes[id]
+    if n.subs != 0 { return true }
+    if n.terms != 0 {
+        for t in p.lists[n.terms] {
+            if has_subs(p, t) { return true }
+        }
+    }
+    has_subs(p, n.from_) || has_subs(p, n.to_) || has_subs(p, n.boxed) || has_subs(p, n.term) || has_subs(p, n.bound) || has_subs(p, n.left) || has_subs(p, n.right)
+}
+
+/// Removes the first substitution in walk order, also carrying it out when `apply`.
+fn step(mut p: Pool, id: u64, apply: bool, mut done: bool) -> u64 {
+    if id <= NULL || done { return id }
+    let n = p.nodes[id]
+    let m = n
+    m.boxed = step(mut p, n.boxed, apply, mut done)
+    m.from_ = step(mut p, n.from_, apply, mut done)
+    m.to_ = step(mut p, n.to_, apply, mut done)
+    m.bound = step(mut p, n.bound, apply, mut done)
+    if n.terms != 0 && !done {
+        let xs = p.lists[n.terms].clone()
+        let out: Vec<u64> = []
+        for x in xs {
+            out.push(step(mut p, x, apply, mut done))
+        }
+        m.terms = add_list(mut p, move out)
+    }
+    m.term = step(mut p, n.term, apply, mut done)
+    m.left = step(mut p, n.left, apply, mut done)
+    m.right = step(mut p, n.right, apply, mut done)
+    if done || n.subs == 0 { return add(mut p, m) }
+    let subs = p.lists[n.subs].clone()
+    let rest: Vec<u64> = []
+    let first: u64 = 0
+    for s in subs {
+        let sub = p.nodes[s]
+        if first != 0 { rest.push(s) } else if !same(p, sub.from_, sub.to_) { first = s }
+    }
+    m.subs = if rest.len() == 0 { 0 } else { add_list(mut p, move rest) }
+    if first == 0 { return add(mut p, m) }
+    done = true
+    if apply {
+        let sub = p.nodes[first]
+        let f = p.nodes[sub.from_]
+        let hit = m.ty == f.ty && ((m.name != 0 && m.name == f.name) || (m.letter != 0 && m.letter == f.letter))
+        if hit {
+            if sub.to_ == NULL { return NULL }
+            let t = p.nodes[sub.to_]
+            if m.subs != 0 { t.subs = m.subs }
+            if m.boxed != 0 { t.boxed = m.boxed }
+            return add(mut p, t)
+        }
+    }
+    add(mut p, m)
+}
+
+/// What to do with each way of carrying out a pattern's substitutions:
+/// match it against `expr`, or (`collect`) just list it.
+pub struct Goal {
+    pub expr: u64
+    pub ms: Vec<Bind>
+    pub collect: bool
+}
+
+fn attempt(mut p: Pool, e: u64, g: Goal, mut out: Vec<u64>) -> Option<Vec<Bind>> {
+    if g.collect {
+        out.push(e)
+        return .None
+    }
+    let ms = g.ms.clone()
+    if unify(mut p, g.expr, e, mut ms) { .Some(ms) } else { .None }
+}
+
+/// `match._applyOrSkipSubstitutions`, in the same order.
+fn apply_or_skip(mut p: Pool, e: u64, g: Goal, mut out: Vec<u64>) -> Option<Vec<Bind>> {
+    let d1 = false
+    let e1 = step(mut p, e, true, mut d1)
+    let done1 = !has_subs(p, e1)
+    if done1 {
+        let r = attempt(mut p, e1, g, mut out)
+        if r.is_some() { return r }
+    }
+    let d2 = false
+    let e2 = step(mut p, e, false, mut d2)
+    let done2 = !has_subs(p, e2)
+    let differ = !same(p, e1, e2)
+    if done2 && differ {
+        let r = attempt(mut p, e2, g, mut out)
+        if r.is_some() { return r }
+    }
+    if !done1 {
+        let r = apply_or_skip(mut p, e1, g, mut out)
+        if r.is_some() { return r }
+    }
+    if !done2 && differ {
+        return apply_or_skip(mut p, e2, g, mut out)
+    }
+    .None
+}
+
+fn each_way(mut p: Pool, pat: u64, g: Goal, mut out: Vec<u64>) -> Option<Vec<Bind>> {
+    if !has_subs(p, pat) { return attempt(mut p, pat, g, mut out) }
+    let e = walk(mut p, pat, Walk { op: .Inward }, false)
+    if !has_subs(p, e) { return attempt(mut p, e, g, mut out) }
+    apply_or_skip(mut p, e, g, mut out)
+}
+
+/// `match.find`.
+pub fn find(mut p: Pool, expr: u64, pat: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    let out: Vec<u64> = []
+    each_way(mut p, pat, Goal { expr: expr, ms: ms.clone(), collect: false }, mut out)
+}
+
+/// `expression.getAllSubstitutionInstances`.
+pub fn instances(mut p: Pool, e: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let _ = each_way(mut p, e, Goal { expr: 0, ms: [], collect: true }, mut out)
+    out
+}
+
+/// `substitute.isOneASubstitutionInstanceOfTheOther`.
+pub fn is_instance(mut p: Pool, a: u64, b: u64, from_: u64, to_: u64) -> bool {
+    if same(p, a, b) { return true }
+    if parts_agree(mut p, a, b, from_, to_) { return true }
+    let ms: Vec<Bind> = []
+    if !unify(mut p, a, from_, mut ms) { return false }
+    let changed = fill(mut p, to_, ms)
+    parts_agree(mut p, changed, b, from_, to_)
+}
+
+// An inference may replace a subformula, but cannot silently change a
+// predicate's arguments, its arity, or a truth constant.
+fn parts_agree(mut p: Pool, a: u64, b: u64, from_: u64, to_: u64) -> bool {
+    if a <= NULL || b <= NULL { return a <= NULL && b <= NULL }
+    let x = p.nodes[a]
+    let y = p.nodes[b]
+    if (x.subs == 0) != (y.subs == 0) || (x.terms == 0) != (y.terms == 0) { return false }
+    if x.ty != y.ty || x.name != y.name || x.letter != y.letter { return false }
+    if x.value != y.value { return false }
+    if !list_instances(mut p, x.terms, y.terms, from_, to_) { return false }
+    if !list_instances(mut p, x.subs, y.subs, from_, to_) { return false }
+    let xs: Vec<u64> = [x.from_, x.to_, x.boxed, x.term, x.bound, x.left, x.right]
+    let ys: Vec<u64> = [y.from_, y.to_, y.boxed, y.term, y.bound, y.left, y.right]
+    for i in 0..xs.len() {
+        let l = xs[i]
+        let r = ys[i]
+        if l <= NULL && r <= NULL { continue }
+        if l <= NULL || r <= NULL { return false }
+        if !is_instance(mut p, l, r, from_, to_) { return false }
+    }
+    true
+}
+
+/// `expression.getNames`, in walk order.
+pub fn names(p: Pool, id: u64, mut out: Vec<u64>) {
+    if id <= NULL { return }
+    let n = p.nodes[id]
+    names(p, n.boxed, mut out)
+    if n.subs != 0 {
+        for s in p.lists[n.subs] { names(p, s, mut out) }
+    }
+    names(p, n.from_, mut out)
+    names(p, n.to_, mut out)
+    names(p, n.bound, mut out)
+    if n.terms != 0 {
+        for t in p.lists[n.terms] { names(p, t, mut out) }
+    }
+    names(p, n.term, mut out)
+    names(p, n.left, mut out)
+    names(p, n.right, mut out)
+    if n.ty == T_NAME { out.push(n.name) }
+}
+
+pub fn has_name(p: Pool, id: u64, name: u64) -> bool {
+    let out: Vec<u64> = []
+    names(p, id, mut out)
+    out.contains(name)
+}
+
+@derive(Copy, Eq)
+pub enum Place { Expr, Boxed, SubLeft, SubRight }
+
+/// Metavariables found at `want` (`expression.listMetaVariableNames`).
+pub fn metavars(p: Pool, id: u64, at: Place, want: Place, mut out: Vec<u64>) {
+    if id <= NULL { return }
+    let n = p.nodes[id]
+    let in_box: Place = if at == Place.Expr { .Boxed } else { at }
+    metavars(p, n.boxed, in_box, want, mut out)
+    if n.subs != 0 {
+        for s in p.lists[n.subs] { metavars(p, s, .SubRight, want, mut out) }
+    }
+    metavars(p, n.from_, .SubLeft, want, mut out)
+    metavars(p, n.to_, .SubRight, want, mut out)
+    metavars(p, n.bound, at, want, mut out)
+    if n.terms != 0 {
+        for t in p.lists[n.terms] { metavars(p, t, at, want, mut out) }
+    }
+    metavars(p, n.term, at, want, mut out)
+    metavars(p, n.left, at, want, mut out)
+    metavars(p, n.right, at, want, mut out)
+    if at == want && (n.ty == T_EXPR_VAR || n.ty == T_TERM_VAR) { out.push(var_of(n)) }
+}
+
+priv fn list_instances(mut p: Pool, a: u64, b: u64, from_: u64, to_: u64) -> bool {
+    if p.lists[a].len() != p.lists[b].len() { return false }
+    for i in 0..p.lists[a].len() {
+        let left = p.lists[a][i]
+        let right = p.lists[b][i]
+        if !is_instance(mut p, left, right, from_, to_) { return false }
+    }
+    true
+}

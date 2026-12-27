@@ -1,0 +1,60 @@
+// Entry point of the package: one JSON request in, one JSON response out.
+// README.md lists the methods. Failures are {"error":"message"}.
+namespace blocks
+
+priv fn boolean(value: bool) -> str {
+    if value { "{\"value\":true}" } else { "{\"value\":false}" }
+}
+
+priv fn write_split(parts: Split) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"indentation\":")
+    write_units(mut out, parts.indentation)
+    out.push_str(",\"content\":")
+    write_units(mut out, parts.content)
+    out.push_byte('}')
+    out.to_str() ?? "{\"error\":\"internal: invalid UTF-8\"}"
+}
+
+priv fn handle(input: str) -> str fails { BadRequest, ParseError } {
+    let method = ""
+    let text: Option<Vec<u32>> = .None
+    let lines: Option<Vec<Vec<u32>>> = .None
+    let first = false
+    for e in read_request(input)? {
+        match e.value {
+            .Text { units } => {
+                if e.key == "method" { method = text_of(units) }
+                if e.key == "text" { text = .Some(units.clone()) }
+            },
+            .Lines { lines: items } => {
+                if e.key == "lines" { lines = .Some(items.clone()) }
+            },
+            .Bool { value } => {
+                if e.key == "indentationFirst" { first = value }
+            },
+            .Null => {},
+        }
+    }
+    if method == "parse" || method == "areLinesFormattedIndentationFirst" {
+        if text is .Some(units) { lines = .Some(split_lines(units)) }
+        let .Some(source) = lines else {
+            fail BadRequest { message: "$method needs a string 'text' or a list of strings 'lines'" }
+        }
+        if method == "parse" { return parse_lines(source)? }
+        return boolean(indentation_first(source))
+    }
+    if method != "split" && method != "isDivider" && method != "isBlank" {
+        fail BadRequest { message: "unknown method '$method'" }
+    }
+    let .Some(units) = text else { fail BadRequest { message: "$method needs a string 'text'" } }
+    if method == "split" { return write_split(split_line(units, first)) }
+    boolean(if method == "isDivider" { is_divider(units) } else { is_blank(units) })
+}
+
+pub fn dispatch(input: str) -> str {
+    handle(input) catch {
+        BadRequest { message } => write_error(units_of(message)),
+        ParseError { message } => write_error(message),
+    }
+}

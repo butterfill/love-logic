@@ -1,0 +1,688 @@
+namespace deduction
+
+// Port of proofs/rule.coffee. Items (lines and blocks) are numbered from 1; 0 is "none".
+
+pub struct RuleUse {
+    pub rule: u64
+    pub ms: Vec<Bind>
+}
+
+pub struct Item {
+    pub is_line: bool = false
+    pub is_block: bool = false
+    pub parent: u64 = 0
+    pub prev: u64 = 0
+    pub has_next: bool = false
+    pub sentence: u64 = 0
+    pub number: str = ""
+    pub premise: bool = false
+    pub decomposable: bool = false
+    pub closed: bool = false
+    pub checked: bool = false
+    pub tried: bool = false
+    pub content: Vec<u64> = []
+    pub cites: Vec<u64> = []
+    pub blocks: Vec<u64> = []
+    pub cited_by: Vec<u64> = []
+    pub uses: Vec<RuleUse> = []
+}
+
+pub struct Msg {
+    pub line: u64
+    pub text: str
+    pub soft: bool
+}
+
+@derive(Copy, Eq)
+pub enum TickKind { Always, Some, All, Each }
+
+pub struct Tick {
+    pub item: u64
+    pub kind: TickKind
+    pub rules: Vec<u64>
+    pub from_: u64
+    pub to_: u64
+    pub var: u64
+}
+
+pub struct World {
+    pub p: Pool
+    pub items: Vec<Item>
+    pub ticks: Vec<Tick>
+    pub msgs: Vec<Msg>
+    /// A line whose rules must be checked (by JavaScript) before this can be answered.
+    pub need: u64
+}
+
+@derive(Copy, Eq)
+pub enum CheckKind { NewName, NotInPremise, NotContain, IsName, Branches, NoBranch }
+
+@derive(Copy)
+pub struct Check {
+    pub kind: CheckKind
+    pub name: u64
+}
+
+@derive(Copy, Eq)
+pub enum ReqKind { Matches, Replace, Premise, TreePremise, Close, Open, Subproof }
+
+pub struct Req {
+    pub kind: ReqKind
+    pub text: str
+    pub pat: u64
+    pub from_: u64
+    pub to_: u64
+    pub checks: Vec<Check>
+    /// For a subproof: its premise then its conclusion.
+    pub parts: Vec<Req>
+    pub contains: Vec<u64>
+}
+
+@derive(Copy, Eq)
+pub enum WhereKind { PrevMatches, PrevCitesSame, EveryConstant }
+
+@derive(Copy)
+pub struct Where {
+    pub kind: WhereKind
+    pub pat: u64
+    pub var: u64
+}
+
+pub struct Rule {
+    pub id: u64
+    pub name: str
+    pub from_: Vec<Req>
+    pub to_: Vec<Req>
+    pub wheres: Vec<Where>
+}
+
+fn say(mut w: World, line: u64, text: str) {
+    w.msgs.push(Msg { line: line, text: text.clone(), soft: false })
+}
+
+/// Everything `line.findAbove` would visit, nearest first.
+pub fn above(w: World, line: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let it = line
+    while it != 0 {
+        it = if w.items[it].prev != 0 { w.items[it].prev } else { w.items[it].parent }
+        if it == 0 || w.items[it].parent == 0 { break }
+        out.push(it)
+    }
+    out
+}
+
+fn lines_above(w: World, line: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in above(w, line) {
+        if w.items[i].is_line { out.push(i) }
+    }
+    out
+}
+
+pub fn name_above(w: World, name: u64, line: u64) -> bool {
+    for i in lines_above(w, line) {
+        if has_name(w.p, w.items[i].sentence, name) { return true }
+    }
+    false
+}
+
+fn name_in_premises(w: World, name: u64, line: u64) -> bool {
+    if w.items[line].premise && has_name(w.p, w.items[line].sentence, name) { return true }
+    for i in lines_above(w, line) {
+        if w.items[i].premise && has_name(w.p, w.items[i].sentence, name) { return true }
+    }
+    false
+}
+
+/// `doesLineMatchPattern`.
+fn line_matches(mut w: World, line: u64, pat: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    if line == 0 || !w.items[line].is_line { return .None }
+    let needed: Vec<u64> = []
+    metavars(w.p, pat, .Expr, .SubLeft, mut needed)
+    for v in needed {
+        if lookup(ms, v) == 0 { return .None }
+    }
+    let filled = fill(mut w.p, pat, ms)
+    if run_subs(mut w.p, filled) == NULL { return .None }
+    let s = w.items[line].sentence
+    if s == 0 { return .None }
+    let n = w.p.nodes[filled]
+    if n.boxed == 0 { s = without_box(mut w.p, s) }
+    let found = find(mut w.p, s, filled, ms)
+    let .Some(got) = found else { return .None }
+    let b = if n.ty == T_BOX { filled } else { n.boxed }
+    if b != 0 {
+        // The name in a box must be new.
+        let named = fill(mut w.p, b, got)
+        named = run_subs(mut w.p, named)
+        let t = w.p.nodes[named].term
+        if t > NULL && name_above(w, w.p.nodes[t].name, line) { return .None }
+    }
+    .Some(got.clone())
+}
+
+fn first_line(w: World, block: u64) -> u64 {
+    if block == 0 || w.items[block].content.len() == 0 { return 0 }
+    w.items[block].content[0]
+}
+
+fn extra_check(mut w: World, c: Check, pat: u64, line: u64, ms: Vec<Bind>) -> bool {
+    let parent = w.items[line].parent
+    match c.kind {
+        .Branches => {
+            if parent == 0 || w.items[parent].parent == 0 || first_line(w, parent) != line {
+                say(mut w, line, "to use this rule you must branch")
+                return false
+            }
+            return true
+        }
+        .NoBranch => {
+            if first_line(w, parent) == line {
+                say(mut w, line, "you cannot use this rule to branch")
+                return false
+            }
+            return true
+        }
+        _ => {}
+    }
+    let filled = fill(mut w.p, c.name, ms)
+    let id = run_subs(mut w.p, filled)
+    let name = w.p.nodes[id].name
+    match c.kind {
+        .NewName => !name_above(w, name, line),
+        .NotInPremise => !name_in_premises(w, name, line),
+        .NotContain => {
+            let s = fill(mut w.p, pat, ms)
+            let n = w.p.nodes[s]
+            n.subs = 0
+            n.boxed = 0
+            let bare = add(mut w.p, n)
+            !has_name(w.p, bare, name)
+        }
+        .IsName => {
+            let found: Vec<u64> = []
+            names(w.p, id, mut found)
+            found.len() > 0
+        }
+        .Branches | .NoBranch => true,
+    }
+}
+
+/// One requirement against one line or block.
+pub fn check_req(mut w: World, r: Req, at: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    if at == 0 { return .None }
+    match r.kind {
+        .Matches => {
+            let found = line_matches(mut w, at, r.pat, ms)
+            let .Some(got) = found else { return .None }
+            for c in r.checks {
+                if !extra_check(mut w, c, r.pat, at, got) { return .None }
+            }
+            .Some(got.clone())
+        }
+        .Replace => {
+            let needed: Vec<u64> = []
+            metavars(w.p, r.pat, .Expr, .Expr, mut needed)
+            for v in needed {
+                if lookup(ms, v) == 0 { return .None }
+            }
+            let s = w.items[at].sentence
+            if s == 0 { return .None }
+            let filled = fill(mut w.p, r.pat, ms)
+            if w.p.nodes[filled].boxed == 0 { s = without_box(mut w.p, s) }
+            if is_instance(mut w.p, s, filled, r.from_, r.to_) { .Some(ms.clone()) } else { .None }
+        }
+        .Premise => if premise_ok(mut w, at) { .Some(ms.clone()) } else { .None },
+        .TreePremise => {
+            let parent = w.items[at].parent
+            if parent != 0 && w.items[parent].parent != 0 {
+                say(mut w, at, "you cannot have a premise (aka ‘assumption’, ‘set member’) in a branch")
+                return .None
+            }
+            if premise_ok(mut w, at) { .Some(ms.clone()) } else { .None }
+        }
+        .Close => if close_ok(mut w, at) { .Some(ms.clone()) } else { .None },
+        .Open => if open_ok(mut w, at) { .Some(ms.clone()) } else { .None },
+        .Subproof => check_subproof(mut w, r, at, ms),
+    }
+}
+
+fn check_subproof(mut w: World, r: Req, block: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    let n = w.items[block].content.len()
+    if n == 0 || r.parts.len() != 2 { return .None }
+    let head = w.items[block].content[0]
+    let last = w.items[block].content[n - 1]
+    let got = check_pair(mut w, r.parts[0], head, r.parts[1], last, ms)
+    if got.is_none() { got = check_pair(mut w, r.parts[1], last, r.parts[0], head, ms) }
+    let .Some(found) = got else { return .None }
+    if r.contains.len() == 0 { return .Some(found.clone()) }
+    let lines: Vec<u64> = []
+    for i in w.items[block].content {
+        if w.items[i].is_line && !w.items[i].premise { lines.push(i) }
+    }
+    lines_contain(mut w, lines, r.contains, r.contains.len(), found)
+}
+
+fn check_pair(mut w: World, a: Req, at_a: u64, b: Req, at_b: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    let first = check_req(mut w, a, at_a, ms)
+    let .Some(got) = first else { return .None }
+    check_req(mut w, b, at_b, got)
+}
+
+/// `linesContainPatterns` for the first `n` patterns, last one first. A line without a
+/// sentence matches anything and forgets earlier matches, as it does in rule.coffee.
+pub fn lines_contain(mut w: World, lines: Vec<u64>, pats: Vec<u64>, n: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    if n == 0 { return .Some(ms.clone()) }
+    for l in lines {
+        let s = w.items[l].sentence
+        let got: Option<Vec<Bind>> = if s == 0 { .Some([]) } else { find(mut w.p, s, pats[n - 1], ms) }
+        if got is .Some(found) {
+            let rest = lines_contain(mut w, lines, pats, n - 1, found)
+            if rest.is_some() { return rest }
+        }
+    }
+    .None
+}
+
+fn premise_ok(mut w: World, line: u64) -> bool {
+    if w.items[line].prev == 0 { return true }
+    let parent = w.items[line].parent
+    if parent != 0 && w.items[parent].parent != 0 {
+        say(mut w, line, "only the first line of a subproof may be a premise.")
+        return false
+    }
+    for i in above(w, line) {
+        if w.items[i].is_block || (w.items[i].is_line && !w.items[i].premise) {
+            say(mut w, line, "premises may not occur after non-premises.")
+            return false
+        }
+    }
+    true
+}
+
+fn self_identity(mut p: Pool) -> u64 {
+    let v = intern(mut p, "α")
+    let a = add(mut p, Node { ty: T_TERM_VAR, name: v })
+    let l = add_list(mut p, [a, a])
+    add(mut p, Node { ty: T_IDENTITY, terms: l })
+}
+
+fn simple_contradiction(mut w: World, line: u64) -> bool {
+    let lines = lines_above(w, line)
+    let v = intern(mut w.p, "φ")
+    let phi = add(mut w.p, Node { ty: T_EXPR_VAR, letter: v, left: NULL, right: NULL })
+    let not_phi = add(mut w.p, Node { ty: T_NOT, left: phi, right: NULL })
+    if lines_contain(mut w, lines, [not_phi, phi], 2, []).is_some() { return true }
+    let same_thing = self_identity(mut w.p)
+    let differs = add(mut w.p, Node { ty: T_NOT, left: same_thing, right: NULL })
+    lines_contain(mut w, lines, [differs], 1, []).is_some()
+}
+
+fn close_ok(mut w: World, line: u64) -> bool {
+    if w.items[line].has_next {
+        say(mut w, line, "You can only close on the final line of a branch.")
+        return false
+    }
+    if simple_contradiction(mut w, line) { return true }
+    say(mut w, line, "you can only close a branch if it contains either a sentence like ‘¬α=α’, or two sentences like ‘φ’ and ‘¬φ’.")
+    false
+}
+
+fn open_ok(mut w: World, line: u64) -> bool {
+    if w.items[line].has_next {
+        say(mut w, line, "You can only put a ‘branch open’ marker on the final line of a branch.")
+        return false
+    }
+    if simple_contradiction(mut w, line) {
+        say(mut w, line, "You can only mark a branch open if it contains neither a sentence like ‘¬α=α’, nor two sentences like ‘φ’ and ¬‘φ’.")
+        return false
+    }
+    let lines = lines_above(w, line)
+    for l in lines {
+        for t in 0..w.ticks.len() {
+            if w.ticks[t].item != l { continue }
+            let used: Vec<u64> = []
+            if !tick_met(mut w, l, t, lines, mut used) {
+                let num = w.items[l].number.clone()
+                say(mut w, line, "You can only mark a branch open if you have exhaustively decomposed every sentence on it, but line $num has not been exhaustively decomposed.")
+                return false
+            }
+        }
+    }
+    for l in lines {
+        if !identity_exhausted(mut w, l, lines) {
+            let num = w.items[l].number.clone()
+            say(mut w, line, "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line $num .")
+            return false
+        }
+    }
+    true
+}
+
+/// Has every rewrite licensed by the identity on line `l` (if it is one) been written down?
+fn identity_exhausted(mut w: World, l: u64, lines: Vec<u64>) -> bool {
+    let s = w.items[l].sentence
+    if s <= NULL || w.p.nodes[s].ty != T_IDENTITY { return true }
+    let reflexive = self_identity(mut w.p)
+    if find(mut w.p, s, reflexive, []).is_some() { return true }
+    let ns: Vec<u64> = []
+    names(w.p, s, mut ns)
+    if ns.len() < 2 { return true }
+    for turn in 0..2 {
+        let a = if turn == 0 { ns[0] } else { ns[1] }
+        let b = if turn == 0 { ns[1] } else { ns[0] }
+        let from_ = add(mut w.p, Node { ty: T_NAME, name: a })
+        let to_ = add(mut w.p, Node { ty: T_NAME, name: b })
+        let sub = add(mut w.p, Node { ty: T_SUBSTITUTION, from_: from_, to_: to_ })
+        let subs = add_list(mut w.p, [sub])
+        for t in lines {
+            let ts = w.items[t].sentence
+            if t == l || ts <= NULL || w.items[t].decomposable || !has_name(w.p, ts, a) { continue }
+            if find(mut w.p, ts, reflexive, []).is_some() { continue }
+            let n = w.p.nodes[ts]
+            n.subs = subs
+            let e = add(mut w.p, n)
+            for inst in instances(mut w.p, e) {
+                let seen = false
+                for o in lines {
+                    if same(w.p, inst, w.items[o].sentence) { seen = true }
+                }
+                if !seen { return false }
+            }
+        }
+    }
+    true
+}
+
+/// The `requirement` functions made by `tickIf.*`. `used` is their `_progress`.
+fn tick_met(mut w: World, line: u64, tick: u64, lines: Vec<u64>, mut used: Vec<u64>) -> bool {
+    let kind = w.ticks[tick].kind
+    if kind == TickKind.Always { return true }
+    let citing = w.items[line].cited_by.clone()
+    if kind == TickKind.Each { return each_constant(mut w, line, tick, lines, citing) }
+    let rules = w.ticks[tick].rules.clone()
+    for l in lines {
+        if !citing.contains(l) { continue }
+        if !w.items[l].checked {
+            if !w.items[l].tried && w.need == 0 { w.need = l }
+            used.clear()
+            return false
+        }
+        for u in w.items[l].uses {
+            if kind == TickKind.Some && rules.contains(u.rule) { return true }
+            used.push(u.rule)
+        }
+    }
+    if kind == TickKind.Some { return false }
+    for r in rules {
+        if !used.contains(r) { return false }
+    }
+    true
+}
+
+fn each_constant(mut w: World, line: u64, tick: u64, lines: Vec<u64>, citing: Vec<u64>) -> bool {
+    let present: Vec<u64> = []
+    let applied: Vec<u64> = []
+    let from_ = w.ticks[tick].from_
+    let to_ = w.ticks[tick].to_
+    let var = w.ticks[tick].var
+    let s = w.items[line].sentence
+    let start = find(mut w.p, s, from_, [])
+    let .Some(ms) = start else { return false }
+    for l in lines {
+        if !citing.contains(l) {
+            names(w.p, w.items[l].sentence, mut present)
+        } else if line_matches(mut w, l, to_, ms) is .Some(got) {
+            let id = lookup(got, var)
+            if id > NULL { applied.push(w.p.nodes[id].name) }
+        }
+    }
+    for n in present {
+        if !applied.contains(n) { return false }
+    }
+    applied.len() > 0
+}
+
+/// `checkIsDecomposedInEveryNonClosedBranch`.
+pub fn tick_everywhere(mut w: World, line: u64, tick: u64) -> bool {
+    let block = w.items[line].parent
+    if w.ticks[tick].kind != TickKind.Each { return tick_branch(mut w, block, line, tick, []) }
+    let leaves: Vec<u64> = []
+    collect_leaves(w, block, mut leaves)
+    for leaf in leaves {
+        let lines = lines_above(w, leaf)
+        let used: Vec<u64> = []
+        if !tick_met(mut w, line, tick, lines, mut used) { return false }
+    }
+    true
+}
+
+/// `checkIsDecomposedInTheseLines`.
+pub fn tick_in(mut w: World, line: u64, tick: u64, lines: Vec<u64>) -> bool {
+    let used: Vec<u64> = []
+    tick_met(mut w, line, tick, lines, mut used)
+}
+
+fn children(w: World, block: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in w.items[block].content {
+        if w.items[i].is_block { out.push(i) }
+    }
+    out
+}
+
+fn collect_leaves(w: World, block: u64, mut out: Vec<u64>) {
+    let kids = children(w, block)
+    let n = w.items[block].content.len()
+    if kids.len() == 0 && n > 0 { out.push(w.items[block].content[n - 1]) }
+    for k in kids { collect_leaves(w, k, mut out) }
+}
+
+fn tick_branch(mut w: World, block: u64, line: u64, tick: u64, progress: Vec<u64>) -> bool {
+    if w.items[block].closed { return true }
+    let used = progress.clone()
+    let content = w.items[block].content.clone()
+    if tick_met(mut w, line, tick, content, mut used) { return true }
+    if w.need != 0 { return false }
+    let kids = children(w, block)
+    if kids.len() == 0 { return false }
+    for k in kids {
+        if !tick_branch(mut w, k, line, tick, used) { return false }
+    }
+    true
+}
+
+pub fn check_where(mut w: World, c: Where, rule: u64, line: u64, ms: Vec<Bind>) -> Option<Vec<Bind>> {
+    if c.kind == WhereKind.EveryConstant {
+        return if every_constant(mut w, c.var, rule, line, ms) { .Some(ms.clone()) } else { .None }
+    }
+    let prev = w.items[line].prev
+    while prev != 0 && w.items[prev].sentence == 0 && w.items[prev].prev != 0 {
+        prev = w.items[prev].prev
+    }
+    if prev == 0 { return .None }
+    if c.kind == WhereKind.PrevMatches { return line_matches(mut w, prev, c.pat, ms) }
+    let mine = w.items[line].cites.clone()
+    let theirs = w.items[prev].cites.clone()
+    if mine.len() != theirs.len() { return .None }
+    let both: Vec<u64> = []
+    for m in mine {
+        if theirs.contains(m) && !both.contains(m) { both.push(m) }
+    }
+    if both.len() == mine.len() { .Some(ms.clone()) } else { .None }
+}
+
+fn every_constant(mut w: World, var: u64, rule: u64, line: u64, ms: Vec<Bind>) -> bool {
+    let parent = w.items[line].parent
+    if parent == 0 || w.items[parent].parent == 0 { return false }
+    let siblings: Vec<u64> = []
+    for b in children(w, w.items[parent].parent) {
+        let f = first_line(w, b)
+        if f != 0 { siblings.push(f) }
+    }
+    // Only the last sibling to be checked can tell whether the set is complete.
+    for s in siblings {
+        if s == line { continue }
+        let uses_rule = false
+        for u in w.items[s].uses {
+            if u.rule == rule { uses_rule = true }
+        }
+        if !uses_rule { return true }
+    }
+    let present: Vec<u64> = []
+    for i in above(w, line) { names(w.p, w.items[i].sentence, mut present) }
+    let matched: Vec<u64> = []
+    for s in siblings {
+        if !w.items[s].checked {
+            let id = lookup(ms, var)
+            if id > NULL { matched.push(w.p.nodes[id].name) }
+        }
+        for u in w.items[s].uses {
+            if u.rule != rule { continue }
+            let id = lookup(u.ms, var)
+            if id > NULL { matched.push(w.p.nodes[id].name) }
+        }
+    }
+    for n in present {
+        if !matched.contains(n) {
+            let text = w.p.syms[n].clone()
+            say(mut w, line, "you don’t have a branch for the name ‘${text}’")
+            return false
+        }
+    }
+    for n in matched {
+        if !present.contains(n) { return true }
+    }
+    say(mut w, line, "you don’t branch for a new name")
+    false
+}
+
+/// Every ordering of `0..n`, in the order `_permutations` gives them.
+pub fn permutations(n: u64) -> Vec<Vec<u64>> {
+    let all: Vec<u64> = []
+    for i in 0..n { all.push(i) }
+    permute(all)
+}
+
+fn permute(xs: Vec<u64>) -> Vec<Vec<u64>> {
+    if xs.len() == 0 { return [[]] }
+    let out: Vec<Vec<u64>> = []
+    for i in 0..xs.len() {
+        let rest: Vec<u64> = []
+        for j in 0..xs.len() {
+            if j != i { rest.push(xs[j]) }
+        }
+        for tail in permute(rest) {
+            let next: Vec<u64> = [xs[i]]
+            for t in tail { next.push(t) }
+            out.push(move next)
+        }
+    }
+    out
+}
+
+fn count_text(n: u64, what: str) -> str {
+    if n == 0 { "" } else if n == 1 { "1 $what" } else { "$n ${what}s" }
+}
+
+fn citing_text(lines: u64, blocks: u64) -> str {
+    let l = count_text(lines, "line")
+    let b = count_text(blocks, "subproof")
+    if lines > 0 && blocks > 0 { "$l and $b" } else if lines + blocks == 0 { "nothing" } else { "$l$b" }
+}
+
+/// The body of `rule.check(line)`: `.from` and `.to`, then the `.where` clauses.
+pub fn check_rule(mut w: World, r: Rule, line: u64) -> Option<Vec<Bind>> {
+    let found = check_requirements(mut w, r, line)
+    let .Some(first) = found else { return .None }
+    let ms = first.clone()
+    for c in r.wheres {
+        let next = check_where(mut w, c, r.id, line, ms)
+        let .Some(got) = next else { return .None }
+        ms = got.clone()
+    }
+    .Some(ms)
+}
+
+fn check_requirements(mut w: World, r: Rule, line: u64) -> Option<Vec<Bind>> {
+    let cites = w.items[line].cites.clone()
+    let blocks = w.items[line].blocks.clone()
+    let need_lines: u64 = 0
+    let need_blocks: u64 = 0
+    for q in r.from_ {
+        if q.kind == ReqKind.Subproof { need_blocks += 1 } else { need_lines += 1 }
+    }
+    if need_lines != cites.len() || need_blocks != blocks.len() {
+        let want = citing_text(need_lines, need_blocks)
+        let have = citing_text(cites.len(), blocks.len())
+        say(mut w, line, "you must cite $want when using the rule ${r.name} (you cited $have).")
+        return .None
+    }
+    // Position 0 is `.to`, when there is one.
+    let offset = r.to_.len()
+    let orders = permutations(offset + r.from_.len())
+    let line_orders = permutations(cites.len())
+    let block_orders = permutations(blocks.len())
+    for lo in line_orders {
+        for bo in block_orders {
+            for order in orders {
+                let got = check_in_order(mut w, r, line, cites, lo, blocks, bo, order)
+                if got.is_some() { return got }
+                if w.need != 0 { return .None }
+            }
+        }
+    }
+    let parts: Vec<str> = []
+    for q in r.to_ { parts.push("on a line with the form ${q.text}") }
+    for q in r.from_ {
+        let what = if q.kind == ReqKind.Subproof { "subproof" } else { "line" }
+        parts.push(" citing a $what of the form ${q.text}")
+    }
+    let forms = std.text.join(parts, "; ")
+    w.msgs.push(Msg { line: line, text: "you can only use ${r.name} $forms.", soft: true })
+    .None
+}
+
+fn check_in_order(mut w: World, r: Rule, line: u64, cites: Vec<u64>, lo: Vec<u64>, blocks: Vec<u64>, bo: Vec<u64>, order: Vec<u64>) -> Option<Vec<Bind>> {
+    let offset = r.to_.len()
+    let ms: Vec<Bind> = []
+    // A line cited twice counts as two lines; a block cited twice is still one block.
+    let used_lines: Vec<u64> = []
+    let used_blocks: Vec<u64> = []
+    for o in order {
+        if o < offset {
+            let got = check_req(mut w, r.to_[o], line, ms)
+            let .Some(next) = got else { return .None }
+            ms = next.clone()
+            continue
+        }
+        let i = o - offset
+        let met = false
+        if r.from_[i].kind == ReqKind.Subproof {
+            for b in bo {
+                if used_blocks.contains(blocks[b]) { continue }
+                let got = check_req(mut w, r.from_[i], blocks[b], ms)
+                if got is .Some(next) {
+                    ms = next.clone()
+                    used_blocks.push(blocks[b])
+                    met = true
+                    break
+                }
+            }
+        } else {
+            for l in lo {
+                if used_lines.contains(l) { continue }
+                let got = check_req(mut w, r.from_[i], cites[l], ms)
+                if got is .Some(next) {
+                    ms = next.clone()
+                    used_lines.push(l)
+                    met = true
+                    break
+                }
+            }
+        }
+        if !met { return .None }
+    }
+    .Some(ms)
+}

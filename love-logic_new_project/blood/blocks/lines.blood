@@ -1,0 +1,128 @@
+// Line-level half of proofs/block_parser.coffee: splitting a line into indentation and
+// content, and classifying it. Text is UTF-16 units, as in JavaScript.
+namespace blocks
+
+pub struct Split {
+    pub indentation: Vec<u32>
+    pub content: Vec<u32>
+}
+
+const BAR: u32 = 124
+
+/// JavaScript `\s`, which is also what `trim` removes.
+priv fn is_space(c: u32) -> bool {
+    if c < 0x80 { return (c >= 9 && c <= 13) || c == 32 }
+    if c >= 0x2000 && c <= 0x200a { return true }
+    if c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f { return true }
+    c == 0xa0 || c == 0x1680 || c == 0x3000 || c == 0xfeff
+}
+
+priv fn is_digit(c: u32) -> bool { c >= 48 && c <= 57 }
+
+/// The end of the run of `[|\s]*` starting at `from`.
+priv fn skip_indentation(line: [u32], from: u64) -> u64 {
+    let i: u64 = from
+    while i < line.len() && (line[i] == BAR || is_space(line[i])) { i += 1 }
+    i
+}
+
+priv fn push_range(mut out: Vec<u32>, units: [u32], from: u64, to: u64) {
+    for i in from..to { out.push(units[i]) }
+}
+
+priv fn same_prefix(a: [u32], b: [u32], n: u64) -> bool {
+    for i in 0..n {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// Whether a line has only bars, hyphens and whitespace.
+priv fn is_filler(line: [u32]) -> bool {
+    for i in 0..line.len() {
+        if line[i] != BAR && line[i] != '-' && !is_space(line[i]) { return false }
+    }
+    true
+}
+
+/// False if indentation comes after line numbers. True if any line with content is
+/// indented differently from the first line. Unindented lines are not compared.
+pub fn indentation_first(lines: Vec<Vec<u32>>) -> bool {
+    if lines.is_empty() { return true }
+    let first = skip_indentation(lines[0], 0)
+    for k in 0..lines.len() {
+        if is_filler(lines[k]) { continue }
+        let n = skip_indentation(lines[k], 0)
+        if n > 0 && (n != first || !same_prefix(lines[k], lines[0], n)) { return true }
+    }
+    false
+}
+
+/// The end of a line number `\(?[0-9]+[^|\s]*` at `from`, or `from` if there is none.
+priv fn skip_number(line: [u32], from: u64) -> u64 {
+    let i: u64 = from
+    if i < line.len() && line[i] == '(' { i += 1 }
+    if i >= line.len() || !is_digit(line[i]) { return from }
+    while i < line.len() && line[i] != BAR && !is_space(line[i]) { i += 1 }
+    i
+}
+
+pub fn split_line(line: [u32], indentation_comes_first: bool) -> Split {
+    let indentation: Vec<u32> = []
+    let content: Vec<u32> = []
+    let start = skip_indentation(line, 0)
+    let number_end = if indentation_comes_first { start } else { skip_number(line, start) }
+    if number_end == start {
+        push_range(mut indentation, line, 0, start)
+        push_range(mut content, line, start, line.len())
+    } else {
+        // Indentation before the number is dropped, as in the original.
+        let rest = skip_indentation(line, number_end)
+        push_range(mut indentation, line, number_end, rest)
+        push_range(mut content, line, start, number_end)
+        content.push(32)
+        push_range(mut content, line, rest, line.len())
+    }
+    Split { indentation: move indentation, content: move content }
+}
+
+/// Content without its first number (a digit and the non-spaces after it, wherever that
+/// is), and without bars or leading whitespace.
+priv fn essence(content: [u32]) -> Vec<u32> {
+    let from: u64 = 0
+    while from < content.len() && !is_digit(content[from]) { from += 1 }
+    let to: u64 = from
+    while to < content.len() && !is_space(content[to]) { to += 1 }
+    let out: Vec<u32> = []
+    for i in 0..content.len() {
+        if i >= from && i < to { continue }
+        let c = content[i]
+        if c == BAR || (out.is_empty() && is_space(c)) { continue }
+        out.push(c)
+    }
+    out
+}
+
+priv fn starts_with_dashes(e: [u32]) -> bool { e.len() >= 2 && e[0] == '-' && e[1] == '-' }
+
+pub fn is_divider(content: [u32]) -> bool { starts_with_dashes(essence(content)) }
+
+pub fn is_blank(content: [u32]) -> bool { essence(content).is_empty() }
+
+/// Whether the essence is one letter (given in both cases) and trailing whitespace.
+priv fn is_marker(e: [u32], upper: u32, lower: u32) -> bool {
+    if e.len() == 0 || (e[0] != upper && e[0] != lower) { return false }
+    for i in 1..e.len() {
+        if !is_space(e[i]) { return false }
+    }
+    true
+}
+
+pub fn line_type(content: [u32]) -> str {
+    let e = essence(content)
+    if e.is_empty() { return "blank_line" }
+    if starts_with_dashes(e) { return "divider" }
+    if is_marker(e, 'X', 'x') { return "close_branch" }
+    if is_marker(e, 'O', 'o') { return "open_branch" }
+    "line"
+}

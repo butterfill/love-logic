@@ -1,0 +1,67 @@
+namespace blocks
+
+/// `text` must already be escaped for JSON.
+priv fn parse_of(text: str) -> str { dispatch("{\"method\":\"parse\",\"text\":\"$text\"}") }
+
+/// The steps of a parse in brief: `(` open, `)` close, and a letter for each line's type.
+priv fn shape(text: str) -> str {
+    let reply = parse_of(text)
+    let out = ""
+    for part in reply.split("[\"") {
+        if part.starts_with("open\"") { out.push("(") }
+        if part.starts_with("close\"") { out.push(")") }
+        if part.contains("\"type\":\"line\"") { out.push("l") }
+        if part.contains("\"type\":\"blank_line\"") { out.push("b") }
+        if part.contains("\"type\":\"divider\"") { out.push("d") }
+        if part.contains("\"type\":\"close_branch\"") { out.push("x") }
+        if part.contains("\"type\":\"open_branch\"") { out.push("o") }
+    }
+    out
+}
+
+test "steps carry the original line fields" {
+    assert parse_of("1. a\\n2.  b") == r#"{"indentation":" ","steps":[["line",{"indentation":" ","content":"1. a","idx":1,"type":"line","originalText":"1. a"}],["open","  "],["line",{"indentation":"  ","content":"2. b","idx":2,"type":"line","originalText":"2.  b"}],["close"]]}"#
+}
+
+test "blank lines separate, extend or close blocks" {
+    assert shape("a\\n b\\n\\n c") == "l(l)b(l)"
+    assert shape("a\\n b\\n\\n  c") == "l(lb(l))"
+    assert shape("a\\n b\\n  c\\n\\n\\nd") == "l(l(l))bbl"
+    assert shape("a\\n\\n b") == "lb(l)"
+}
+
+test "bars, dividers and branch markers" {
+    assert shape("| a\\n| | b\\n---\\n| | c\\n| d") == "l(ldl)l"
+    assert shape("A\\n| B\\n| X\\n\\n| C\\n| o") == "l(lx)b(lo)"
+}
+
+test "bad indentation is an error" {
+    assert parse_of("a\\n    b\\n c") == r#"{"error":"Bad indentation at line 3 ( c). (It is indented to a level to which no earlier line is indented.)"}"#
+    assert parse_of(" a\\nb").starts_with(r#"{"error":"Bad indentation at line 2 (b)"#)
+}
+
+test "blank lines ending an indented block fail as in the original" {
+    assert parse_of("a\\n b\\n") == r#"{"error":"Cannot read properties of undefined (reading 'indentation')"}"#
+}
+
+test "empty inputs" {
+    assert dispatch(r#"{"method":"parse","lines":[]}"#) == r#"{"indentation":"","steps":[]}"#
+    assert shape("") == "b"
+}
+
+test "helpers" {
+    assert dispatch(r#"{"method":"split","text":"1. | a","indentationFirst":false}"#) == r#"{"indentation":" | ","content":"1. a"}"#
+    assert dispatch(r#"{"method":"isDivider","text":" 1. --"}"#) == r#"{"value":true}"#
+    assert dispatch(r#"{"method":"isBlank","text":"1. \u00a0|"}"#) == r#"{"value":true}"#
+    assert dispatch(r#"{"method":"areLinesFormattedIndentationFirst","lines":["1. a","2.   b"]}"#) == r#"{"value":false}"#
+}
+
+test "lone surrogates survive" {
+    assert dispatch(r#"{"method":"split","text":" \ud800","indentationFirst":true}"#) == r#"{"indentation":" ","content":"\ud800"}"#
+}
+
+test "bad requests are errors" {
+    assert dispatch("{") == r#"{"error":"malformed JSON request"}"#
+    assert dispatch("{}") == r#"{"error":"unknown method ''"}"#
+    assert dispatch(r#"{"method":"parse"}"#).starts_with(r#"{"error":"parse needs"#)
+}

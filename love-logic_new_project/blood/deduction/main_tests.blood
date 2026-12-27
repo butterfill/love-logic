@@ -1,0 +1,100 @@
+namespace deduction
+
+test "bad requests become error objects" {
+    assert dispatch("{") == r#"{"error":"invalid JSON, or nested too deeply"}"#
+    assert dispatch("{}") == r#"{"error":"missing line"}"#
+    assert dispatch(r#"{"op":"check","line":9,"items":[]}"#) == r#"{"error":"line refers to a missing item"}"#
+}
+
+// 1. not not A   2. A // not elim 1
+const ITEMS: str = r#""items":[{"type":"block","content":[2,3]},{"type":"line","parent":1,"hasNext":true,"number":"1","premise":true,"sentence":{"type":"not","left":{"type":"not","left":{"type":"sentence_letter","letter":"A"}}}},{"type":"line","parent":1,"prev":2,"number":"2","cites":[2],"sentence":{"type":"sentence_letter","letter":"A"}}]"#
+const NOT_NOT_PHI: str = r#"{"kind":"matches","text":"¬¬φ","pattern":{"type":"not","left":{"type":"not","left":{"type":"expression_variable","letter":"φ"}}}}"#
+
+test "double negation elimination" {
+    let out = dispatch("{\"op\":\"check\",\"line\":3,$ITEMS,\"rule\":{\"id\":1,\"name\":\"not elim\",\"from\":[$NOT_NOT_PHI],\"to\":{\"kind\":\"matches\",\"text\":\"φ\",\"pattern\":{\"type\":\"expression_variable\",\"letter\":\"φ\"}}}}")
+    assert out == r#"{"ok":true,"matches":{"φ":{"type":"sentence_letter","letter":"A"}},"messages":[]}"#
+}
+
+test "a failed rule explains itself" {
+    let out = dispatch("{\"op\":\"check\",\"line\":3,$ITEMS,\"rule\":{\"id\":1,\"name\":\"and elim\",\"from\":[$NOT_NOT_PHI],\"to\":$NOT_NOT_PHI}}")
+    assert out == r#"{"ok":false,"messages":[{"line":3,"text":"you can only use and elim on a line with the form ¬¬φ;  citing a line of the form ¬¬φ.","ifNone":true}]}"#
+}
+
+test "wrong citations are counted" {
+    let out = dispatch("{\"op\":\"check\",\"line\":3,$ITEMS,\"rule\":{\"id\":1,\"name\":\"= intro\",\"from\":[],\"to\":$NOT_NOT_PHI}}")
+    assert out.contains("you must cite nothing when using the rule = intro (you cited 1 line).")
+}
+
+test "substitutions may be applied to some occurrences and not others" {
+    let p = new_pool()
+    let a = intern(mut p, "a")
+    let b = intern(mut p, "b")
+    let f = intern(mut p, "F")
+    let ty = intern(mut p, "predicate")
+    let na = add(mut p, Node { ty: T_NAME, name: a })
+    let nb = add(mut p, Node { ty: T_NAME, name: b })
+    let aa = add_list(mut p, [na, na])
+    let ab = add_list(mut p, [na, nb])
+    let ba = add_list(mut p, [nb, na])
+    let sub = add(mut p, Node { ty: T_SUBSTITUTION, from_: na, to_: nb })
+    let subs = add_list(mut p, [sub])
+    let pat = add(mut p, Node { ty: ty, name: f, terms: aa, subs: subs })
+    let one = add(mut p, Node { ty: ty, name: f, terms: ab })
+    let two = add(mut p, Node { ty: ty, name: f, terms: ba })
+    assert find(mut p, one, pat, []).is_some()
+    assert find(mut p, two, pat, []).is_some()
+    assert instances(mut p, pat).len() == 4
+}
+
+test "a substitution to null forbids its target" {
+    let p = new_pool()
+    let a = intern(mut p, "a")
+    let na = add(mut p, Node { ty: T_NAME, name: a })
+    let sub = add(mut p, Node { ty: T_SUBSTITUTION, from_: na, to_: NULL })
+    let subs = add_list(mut p, [sub])
+    let terms = add_list(mut p, [na])
+    let ty = intern(mut p, "predicate")
+    let e = add(mut p, Node { ty: ty, terms: terms, subs: subs })
+    assert run_subs(mut p, e) == NULL
+}
+
+test "replacement cannot change arguments, arity or truth constants" {
+    let p = new_pool()
+    let a = intern(mut p, "a")
+    let b = intern(mut p, "b")
+    let f = intern(mut p, "F")
+    let predicate = intern(mut p, "predicate")
+    let value = intern(mut p, "value")
+    let yes = intern(mut p, "true")
+    let no = intern(mut p, "false")
+    let na = add(mut p, Node { ty: T_NAME, name: a })
+    let nb = add(mut p, Node { ty: T_NAME, name: b })
+    let la = add_list(mut p, [na])
+    let lb = add_list(mut p, [nb])
+    let laa = add_list(mut p, [na, na])
+    let fa = add(mut p, Node { ty: predicate, name: f, terms: la })
+    let fb = add(mut p, Node { ty: predicate, name: f, terms: lb })
+    let faa = add(mut p, Node { ty: predicate, name: f, terms: laa })
+    let t = add(mut p, Node { ty: value, value: yes })
+    let u = add(mut p, Node { ty: value, value: no })
+    // Double negation: not not φ, to φ.
+    let phi_name = intern(mut p, "φ")
+    let phi = add(mut p, Node { ty: T_EXPR_VAR, letter: phi_name })
+    let one = add(mut p, Node { ty: T_NOT, left: phi })
+    let two = add(mut p, Node { ty: T_NOT, left: one })
+    let inner = add(mut p, Node { ty: T_NOT, left: fa })
+    let outer = add(mut p, Node { ty: T_NOT, left: inner })
+    assert is_instance(mut p, outer, fa, two, phi)
+    assert !is_instance(mut p, outer, fb, two, phi)
+    assert !is_instance(mut p, fa, fb, two, phi)
+    assert !is_instance(mut p, fa, faa, two, phi)
+    assert !is_instance(mut p, t, u, two, phi)
+}
+
+test "permutations keep the original order" {
+    let ps = permutations(3)
+    assert ps.len() == 6
+    assert ps[1] == [0, 2, 1]
+    assert ps[5] == [2, 1, 0]
+    assert permutations(0).len() == 1
+}
