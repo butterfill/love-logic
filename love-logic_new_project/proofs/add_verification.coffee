@@ -168,15 +168,16 @@ checkBranchingRules = (theProof) ->
   for b in branches
     line = b.getFirstLine()
     # console.log "at line #{line?.number}."
-    rule = line?.rulesChecked?[0]?.rule
-    return notABranchingRule(line) unless rule?.isBranchingRule
+    # (Do not call this `rule`: that would overwrite the module `rule`.)
+    ruleUsed = line?.rulesChecked?[0]?.rule
+    return notABranchingRule(line) unless ruleUsed?.isBranchingRule
     # The alternatives must exhaust a single sentence. Taking one disjunct
     # from each of two premises can close a satisfiable tree.
     unless line.getCitedLines()[0] is firstLine.getCitedLines()[0]
       line.status.addMessage("all branches of a split must cite the same line")
       line.status.verified = false
       return false
-    if rule in rulesUsed
+    if ruleUsed in rulesUsed
       # You cannot use the same rule twice in branching ...
       # ... provided there is more than one rule.
       # (This is a kludge for rules like `existential D 2`; there is 
@@ -197,11 +198,11 @@ checkBranchingRules = (theProof) ->
           # console.log "you cannot use the same rule twice in branching"
           line.status.verified = false
           return false
-    if rule.ruleSet isnt ruleSet
+    if ruleUsed.ruleSet isnt ruleSet
       line.status.verified = false
       line.status.addMessage("you cannot combine different rules in branching")
       return false
-    rulesUsed.push(rule)
+    rulesUsed.push(ruleUsed)
   if rulesUsed.length < ruleSet.length
     # All rules in a `RuleSet` must be used in branching ...
     # ... provided there is more than one rule.

@@ -1,6 +1,6 @@
 # Testing
 
-We rely on two complementary test suites: doctests embedded in the documentation and a Mocha-based unit suite for the CoffeeScript modules.
+Run `npm run test:all` from `love-logic_new_project` to run the Mocha suite, doctests, examples and package tests, as GitHub Actions does.
 
 ## Doctests
 
@@ -45,16 +45,15 @@ Coverage + quality snapshot
 We have a conventional Mocha + Chai suite in `test/*.coffee`. It is wired to the default `npm test` script and can be run in watch mode.
 
 Run locally
-- Full suite: `npm test`
+- Mocha suite: `npm test`
 - Watch mode: `npm run test:watch`
 
-Scope today
-- Files cover the core modules: evaluation (`test/test.evaluate.coffee`), first-order logic helpers (`test/test.fol.coffee`), pattern matching, normal-form transformations, operator metadata, substitution helpers, and assorted utilities.
-- Assertions are mostly happy-path examples with a handful of sanity checks on dialect handling. Explicit regression tests for error handling, parser failures, or example end-to-end flows are still light.
-- We do not collect code coverage metrics yet, so gaps are spotted manually. Adding nyc/istanbul would help quantify what remains untested.
+The most important tests
+- `proofs/test/test.rules_semantics.coffee` checks every natural deduction rule in every dialect: each rule must accept at least one instance of its pattern. For each accepted sample, the test searches for a countermodel with one or two objects. It generates steps from the rule patterns using a fixed set of substitutions and candidate conclusions. This bounded check does not establish soundness or textbook agreement. Tree rules have separate tests.
+- `test/test.normal_form.coffee` checks normal forms and equivalence against every small model.
+- `test-package/public-api.test.mjs` checks that the package provides what applications rely on.
 
 Extending the suite
+- Add a test only if it is informative or protects against a plausible mistake which the tests above would miss. Good candidates are bugs which have been fixed, and choices which validity does not settle (e.g. which valid steps a textbook’s rule does not allow).
 - Follow the existing pattern of requiring the CoffeeScript sources and using `chai.assert`/`expect`.
 - Every test should have a body: Mocha reports a title on its own as pending.
-- Prefer focused unit tests that exercise one responsibility per example. When adding new modules, create a corresponding `test.<module>.coffee`.
-- Add regression tests for bug fixes—especially around edge cases—to raise our confidence in the growing parser and dialect surface.

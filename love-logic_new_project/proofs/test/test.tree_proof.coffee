@@ -80,6 +80,14 @@ describe "tree_proof", ->
         expect(result.errorMessages).to.contain("tree rules")
       finally
         fol.setDialect('logicbook')
+    it "does not interfere with checking other proofs afterwards", ->
+      fol.setDialect('lpl')
+      try
+        expect(makeClosedTree().verify().isCorrect).to.be.true
+        p = proof.parse "|\n|---\n|| [a]    Premise\n||---\n|| a=a    = Intro\n| ∀x x=x   ∀ Intro 3-5"
+        expect(p.verify()).to.be.true
+      finally
+        fol.setDialect('logicbook')
     it "explains mistakes", ->
       t = makeClosedTree()
       t.children[0].setProofText("C   ∨D 1\nX")
