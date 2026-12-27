@@ -524,3 +524,10 @@ describe 'substitute', ->
       expect(check 'R(a,b)', 'R(b,a)').to.be.false
       expect(check 'a=b', 'b=a').to.be.false
       expect(check 'not not true', 'false').to.be.false
+    it "rejects deep mismatched expressions without exponential blowup", ->
+      deep1 = 'A'
+      deep2 = 'B'
+      for i in [1..20]
+        deep1 = "(C and #{deep1})"
+        deep2 = "(C and #{deep2})"
+      expect(check deep1, deep2).to.be.false

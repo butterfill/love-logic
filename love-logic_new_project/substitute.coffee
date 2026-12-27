@@ -294,13 +294,13 @@ _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   return false unless _.isObject(first) and _.isObject(second)
   
   testParts = (first, second) ->
-    for attr in [ 'substitutions', 'from', 'to'       #for substitions
+    for attr in [ # attributes with primitive values first for quick rejection:
+                  'type', 'name', 'letter', 'value'
+                  'substitutions', 'from', 'to'       #for substitions
                   'box','term'                        #for boxes
                   'boundVariable'
                   'termlist'
                   'left', 'right'
-                  # attributes with primitive values:
-                  'type', 'name', 'letter', 'value'   
                 ]
       if first[attr]? or second[attr]?
         return false unless first[attr]? and second[attr]?
@@ -309,7 +309,10 @@ _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   
   return true if testParts(first, second)
   
-  firstSubd = doSub( util.cloneExpression(first), sub )
+  firstClone = util.cloneExpression(first)
+  firstSubd = doSub( firstClone, sub )
+  # If `doSub` did not apply at this node, `testParts` already returned false.
+  return false if firstSubd is firstClone
   return true if testParts(firstSubd, second)
   return false 
   

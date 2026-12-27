@@ -463,7 +463,7 @@ exports.eliminateRedundancyInPNF = eliminateRedundancyInPNF
 # Returns `true` if the variable named `variableName` occurs free in `expression`.
 isVariableFree = (variableName, expression) ->
   if expression.termlist?
-    termNames = (t.name for t in expression.termlist)
+    termNames = (t.name for t in expression.termlist when t.type is 'variable')
     return true if variableName in termNames
   if expression.boundVariable?
     if expression.boundVariable.name is variableName

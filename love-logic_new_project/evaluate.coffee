@@ -1,6 +1,5 @@
 _ = require 'lodash'
 dialectManager = require('./dialect_manager/dialectManager')
-parser = dialectManager.getCurrentParser()
 
     
 # evaluates `sentenceText` (a sentence of FOL)
@@ -16,7 +15,7 @@ evaluate = (sentenceText, world) ->
 # the values assigned to variables (for evaluating quantifiers).
 Evaluator = (sentenceText, @world) ->
   if _.isString(sentenceText)
-    @sentence = parser.parse(sentenceText)
+    @sentence = dialectManager.getCurrentParser().parse(sentenceText)
   else
     @sentence = sentenceText    
   # `varStack` is used in interpreting quantifier expressions.
@@ -67,12 +66,12 @@ Evaluator::evaluate = (sentence) ->
       return _.isEqual(left, right) and _.some(@world.domain, (object) -> _.isEqual(object, left))
     # `values` must be one of the tuples in the predicate’s extension.  (So a tuple with
     # too many members doesn’t count: `F(a)` isn’t true because `F` is true of [a,b].)
-    return _.some @world.predicates[sentence.name], (tuple) -> _.isEqual(tuple, values)
+    return _.some @world.predicates?[sentence.name], (tuple) -> _.isEqual(tuple, values)
   
   if sentence.type is 'existential_quantifier' or sentence.type is 'universal_quantifier'
     boundVariable = sentence.boundVariable
     variableName = boundVariable.name
-    if not (variableName of @varStack)
+    if not _.has(@varStack, variableName)
       @varStack[variableName] = []
     self = @
     theTest = _.some if sentence.type is 'existential_quantifier' 
@@ -90,7 +89,7 @@ Evaluator::instantiate_terms = (termlist) ->
   res = []
   for term in termlist
     if term.type is 'name'
-      if not (term.name of @world.names)
+      if not (@world.names? and _.has(@world.names, term.name))
         throw new Error "The name #{term.name} is not defined in this world."
       res.push @world.names[term.name]
     else if term.type is 'variable'

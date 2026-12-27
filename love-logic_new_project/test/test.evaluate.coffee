@@ -200,3 +200,15 @@ describe 'evaluate.evaluate', ->
   it "should treat a sentence letter which is not in the world as false in `↔`", ->
     expect(evaluate('A ↔ B', {A:false})).to.be.true
     expect(evaluate('A ↔ B', {A:true})).to.be.false
+
+  it "uses the active dialect parser when evaluating a string", ->
+    dialectManager = require '../dialect_manager/dialectManager'
+    try
+      dialectManager.set('teller')
+      world = {domain:[1], names:{a:1}, predicates:{F:[[1]]}}
+      expect(evaluate('Fa', world)).to.be.true
+    finally
+      dialectManager.set('lpl')
+
+  it "returns false when predicates is omitted from the world", ->
+    expect(evaluate('F(a)', {domain:[1], names:{a:1}})).to.be.false
