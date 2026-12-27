@@ -35,16 +35,28 @@ describe "match (module)", ->
         expect(term.substitutions[0].from.name).to.equal('z')
         expect(term.substitutions[0].to.name).to.equal('c')
         expect(term.substitutions.length).to.equal(1)
-    it "adds a substitution to bound variables", ->
-      e = fol.parse "all x F(x)"
+    it "adds a substitution to free variables only", ->
+      e = fol.parse "F(x) and all x F(x)"
       theSub = 
         type : 'substitution'
         from : (fol.parse "F(x)").termlist[0]
         to : (fol.parse "F(y)").termlist[0]
       result = match._addSubToEveryTerm e, theSub
       # console.log "#{util.expressionToString result}"
-      expect(result.boundVariable.substitutions[0].from.name).to.equal('x')
-      expect(result.boundVariable.substitutions[0].to.name).to.equal('y')
+      free = result.left.termlist[0]
+      expect(free.substitutions[0].from.name).to.equal('x')
+      expect(free.substitutions[0].to.name).to.equal('y')
+      quantified = result.right
+      expect(quantified.boundVariable.substitutions?).to.be.false
+      expect(quantified.left.termlist[0].substitutions?).to.be.false
+    it "adds a substitution to variables bound by other quantifiers", ->
+      e = fol.parse "all y R(x,y)"
+      theSub = 
+        type : 'substitution'
+        from : (fol.parse "F(x)").termlist[0]
+        to : (fol.parse "F(a)").termlist[0]
+      result = match._addSubToEveryTerm e, theSub
+      expect(result.left.termlist[0].substitutions[0].to.name).to.equal('a')
       
   describe "`._moveAllSubsInwards`", ->
     it "moves term subs (like [a-->b]) inwards", ->

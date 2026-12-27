@@ -263,3 +263,15 @@ describe "forallx_rules", ->
       | (all x not Fx)  and (not all x Gx)     qn 1
     '''
     testProof(text, false)
+
+  it "does not let replacement rules change anything else", ->
+    for conclusion in ['Fa', 'Fb', 'Fab', 'Ga']
+      testProof("1. ¬¬Fa // premise\n2. #{conclusion} // DN 1", conclusion is 'Fa')
+      testProof("1. B ∧ ¬¬Fa // premise\n2. B ∧ #{conclusion} // DN 1", conclusion is 'Fa')
+  
+  it "allows universal intro only when every occurrence of the name is generalised", ->
+    premise = '1. ∀xRxx // premise\n2. Raa // all elim 1\n'
+    testProof("#{premise}3. ∀xRxx // all intro 2", true)
+    testProof("#{premise}3. ∀xRxa // all intro 2", false)
+  it "allows universal intro with a quantifier which binds nothing", ->
+    testProof('1. Fa // premise\n2. ∀xFa // all intro 1', true)

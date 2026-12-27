@@ -276,22 +276,23 @@ exports._addSubToEverySentence = _addSubToEverySentence
 
 _addSubToEveryX = (expression, theSub, expressionTypes) ->
   walker = (e) ->
-    return e if not e?.type?
-    return e if not (e.type in expressionTypes)
-
-     # Do not attach substitutions when in substitutions.
-    return e if walker._inSub 
-
-    if e.substitutions and not util.expressionHasSub(e, theSubClone)
-      e.substitutions.push(theSubClone)
-    else
-      e.substitutions = [theSubClone]
-      # console.log "\tadded #{util.expressionToString theSub.from}->#{util.expressionToString theSub.to}; got #{util.expressionToString e}"
-    return e
+    return unless _.isObject(e) # (E.g. `null` can occur in substitutions.)
+    if _.isArray(e)
+      walker(item) for item in e
+      return
+    # Substituting for a variable only affects its free occurrences.  So stop at any 
+    # quantifier which binds it.  (Otherwise we would allow inferring
+    # `exists x b=a` from `all x exists x x=a`.)
+    return if e.boundVariable? and util.areIdenticalExpressions(e.boundVariable, theSub.from)
+    if e.type in expressionTypes and not util.expressionHasSub(e, theSub)
+      e.substitutions ?= []
+      e.substitutions.push util.cloneExpression(theSub)
+    # (Do not attach substitutions to things in `e.substitutions`.)
+    walker(e[attr]) for attr in ['box', 'boundVariable', 'termlist', 'term', 'left', 'right'] when e[attr]?
+    return
     
   eClone = util.cloneExpression expression
-  theSubClone = util.cloneExpression theSub
-  eClone = util.walkMutate(eClone, walker)
+  walker eClone
   return eClone
 
 # This assumes that `_moveAllSubsInwards` has been done

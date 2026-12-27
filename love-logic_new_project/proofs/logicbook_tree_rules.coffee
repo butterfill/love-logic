@@ -48,7 +48,6 @@ rules =
     decomposition : [
       rule.from('not (φ and ψ)').to( rule.matches('not φ').and.branches() )
       rule.from('not (φ and ψ)').to( rule.matches('not ψ').and.branches() )
-      rule.from('φ').to( rule.matches('ψ') )
     ]  
   
   not_or :

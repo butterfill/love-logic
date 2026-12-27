@@ -77,8 +77,9 @@ rules =
 
   universal :
     elim : rule.from('(all τ) φ').to('φ[τ-->α]')
-    # todo .and.doesNotContainName('α^')?
-    intro : rule.from('φ[τ-->α^]').to('(all τ) φ')
+    # Every occurrence of the hatted name must be replaced.  And a name which occurs
+    # in a premise or assumption isn’t arbitrary, even if someone put a hat on it there.
+    intro : rule.from( rule.matches('φ[τ-->α^]').and.isNotInAnyUndischargedPremise('α^').and.doesNotContainName('α^') ).to('(all τ) φ')
   
   # derived rules (some derived rules appear above where
   # they have the same names as non-derived rules).
