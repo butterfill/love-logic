@@ -276,24 +276,15 @@ exports._addSubToEverySentence = _addSubToEverySentence
 
 _addSubToEveryX = (expression, theSub, expressionTypes) ->
   walker = (e) ->
-    return unless _.isObject(e) # (E.g. `null` can occur in substitutions.)
-    if _.isArray(e)
-      walker(item) for item in e
-      return
-    # Substituting for a variable only affects its free occurrences.  So stop at any 
-    # quantifier which binds it.  (Otherwise we would allow inferring
-    # `exists x b=a` from `all x exists x x=a`.)
-    return if e.boundVariable? and util.areIdenticalExpressions(e.boundVariable, theSub.from)
-    if e.type in expressionTypes and not util.expressionHasSub(e, theSub)
+    return e unless e?.type in expressionTypes
+    return e if walker._inSub
+    unless util.expressionHasSub(e, theSub)
       e.substitutions ?= []
       e.substitutions.push util.cloneExpression(theSub)
-    # (Do not attach substitutions to things in `e.substitutions`.)
-    walker(e[attr]) for attr in ['box', 'boundVariable', 'termlist', 'term', 'left', 'right'] when e[attr]?
-    return
-    
+    return e
+
   eClone = util.cloneExpression expression
-  walker eClone
-  return eClone
+  return util.walkMutate(eClone, walker, stopAtBinder:theSub.from)
 
 # This assumes that `_moveAllSubsInwards` has been done
 # (otherwise it's harder to know exactly which subs will make a difference.)

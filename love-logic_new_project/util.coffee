@@ -23,6 +23,10 @@ walkMutate = (expression, fn, o) ->
   if expression is null
     return fn(expression)
 
+  # A substitution for a variable stops at a quantifier binding it.
+  if expression.boundVariable? and o?.stopAtBinder? and areIdenticalExpressions(expression.boundVariable, o.stopAtBinder)
+    return expression
+
   if o?.topDown? and o.topDown
     result = fn(expression)
   

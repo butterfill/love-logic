@@ -419,6 +419,10 @@ describe 'substitute', ->
       result = substitute.applySubstitutions expression
       expect(result).to.deep.equal(expression)
     
+    it "substitutes free occurrences and leaves shadowed ones alone", ->
+      result = substitute.applySubstitutions fol.parse("(F(x) and (exists x G(x)))[x-->a]")
+      expect(util.areIdenticalExpressions(result, fol.parse("F(a) and (exists x G(x))"))).to.equal(true)
+
     it "applies a simple substitution (to the main expression)", ->
       expression = fol.parse "A[A-->B]"
       result = substitute.applySubstitutions expression

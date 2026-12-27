@@ -275,3 +275,12 @@ describe "forallx_rules", ->
     testProof("#{premise}3. ∀xRxa // all intro 2", false)
   it "allows universal intro with a quantifier which binds nothing", ->
     testProof('1. Fa // premise\n2. ∀xFa // all intro 1', true)
+
+  it "requires a single name at every free occurrence of the quantified variable", ->
+    for instance in ['Raa', 'Rax', 'Rab', 'Rxx']
+      testProof("1. ∀xRxx // premise\n2. #{instance} // all elim 1", instance is 'Raa')
+
+  it "rejects variable capture in both directions of instantiation", ->
+    testProof("1. ∀x∃yRxy // premise\n2. ∃yRyy // all elim 1", false)
+    testProof("1. ∀yRyy // premise\n2. ∃x∀yRxy // exists intro 1", false)
+    testProof("1. ∀x∃yRxy // premise\n2. ∃yRay // all elim 1", true)

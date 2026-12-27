@@ -573,16 +573,11 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
   
   patternClone = pattern.clone().applyMatches(priorMatches)
 
-  # Special case: there was a subsutition like `[a-->null]` which
-  # results in `e` being null.  This indicates a requirement has 
-  # not been met.
-  testVerbotenName = patternClone.applySubstitutions()
-  if testVerbotenName is null
-    return false
+  # A forbidden name in a substitution such as `[a-->null]` fails the rule.
+  if patternClone.substitutions?
+    fullySubstituted = patternClone.applySubstitutions()
+    return false if fullySubstituted is null
 
-  # Note: We must NOT apply substitutions before doing `.findMatches`.
-  # (Because `.findMatches` needs to selectively apply substitutions,
-  # whereas `.applySubstitutions` replaces all matches indiscriminately.)
   aSentence = line.sentence
   # We might in principle be citing a blank line or something:
   return false unless aSentence?
@@ -592,7 +587,18 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
     delete aSentence.box
 
   # console.log "#{reqClone.toString({replaceSymbols:true})}"
-  newMatches = aSentence.findMatches patternClone, priorMatches
+  # Quantifier rules instantiate every free occurrence with the same name.
+  # Matching the fully substituted pattern also avoids trying every subset
+  # of occurrences. Identity elimination still permits selective replacement.
+  sub = pattern.substitutions?[0]
+  if sub?.from.name is 'τ' and sub.to?
+    newMatches = aSentence.findMatches fullySubstituted, priorMatches
+    return false unless newMatches
+    # A vacuous quantifier need not match any name.
+    instance = newMatches[sub.to.name]
+    return false if instance? and instance.type not in ['name', 'name_hat']
+  else
+    newMatches = aSentence.findMatches patternClone, priorMatches
   
   # console.log "_checkOneLine sentence = #{aLine.sentence.toString()}"
   # console.log "_checkOneLine aReq = #{aReq.toString()}"

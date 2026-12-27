@@ -239,7 +239,7 @@ replace =  (expression, whatToReplace, o={}) ->
     e = expression
   else
     e = util.cloneExpression(expression) 
-  return util.walkMutate(e, walker)
+  return util.walkMutate(e, walker, stopAtBinder:o.stopAtBinder)
 
 exports.replace = replace
 
@@ -261,7 +261,7 @@ applySubstitutions = (expression) ->
       whatToReplace =
         from : s.from
         to : s.to
-      e = replace(e, whatToReplace)
+      e = replace(e, whatToReplace, stopAtBinder:s.from)
     return e
     
   e = _.cloneDeep expression
