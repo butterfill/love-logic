@@ -8,6 +8,8 @@ import { fol, tree } from '@butterfill/awfol';
 
 All the package's entry points share the current dialect, so `fol.setDialect` also affects `tree` imported from `./proofs`. (In 1.2.0 and earlier, each entry point had its own.)
 
+To use a dialect whatever the current one is, specify it when creating or restoring a tree proof: `tree.makeTreeProof(text, { dialect: 'logicbook' })`, and likewise for `decorateTreeProof` and `fromSequent`. It is not included in the data returned by `toBareTreeProof`.
+
 With any dialect other than `logicbook` or `lpl`, `verify()` returns `isCorrect: false` and a message explaining that tree rules are required.
 
 ## Create and check
@@ -50,7 +52,7 @@ console.log "correct: #{restored.verify().isCorrect}"  #=> correct: true
 
 ## Convert to and from text
 
-`toSequent` writes a tree proof as text, with branches as subproofs; `tree.fromSequent` does the reverse. `convertToSymbols` returns a new tree proof using the symbols of the current dialect. Like `proof.parse`, `fromSequent` and `convertToSymbols` return a string (an error message) if the text cannot be parsed.
+`toSequent` writes a tree proof as text, with branches as subproofs; `tree.fromSequent` does the reverse. `convertToSymbols` returns a new tree proof using the symbols of its dialect. Like `proof.parse`, `fromSequent` and `convertToSymbols` return a string (an error message) if the text cannot be parsed.
 
 Once a node branches, any further lines must belong to its branches. `fromSequent` returns an error message if the text resumes at the parent level.
 

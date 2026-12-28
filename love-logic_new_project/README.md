@@ -172,8 +172,8 @@ Applications such as `love-logic-server` depend on this, so do not remove anythi
 
 Common `fol` methods:
 
-- `parse(text, parser?)`
-- `parseUsingSystemParser(text)`
+- `parse(text, options?)`, where `options` can be `{ dialect: 'teller' }`
+- `parseUsingSystemParser(text, options?)`
 - `setDialect(name, version?)`
 - `getCurrentDialectNameAndVersion()`
 - `getAllDialectNamesAndDescriptions()`
@@ -192,7 +192,7 @@ Common decorated expression methods:
 
 Proof entrypoint:
 
-- `proof.parse(text)`
+- `proof.parse(text, options?)`
 
 Common parsed proof methods:
 

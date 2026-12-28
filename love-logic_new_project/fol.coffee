@@ -19,18 +19,27 @@ dialectManager = require('./dialect_manager/dialectManager')
 
 
   
-parse = (text, parser) ->
-  parser ?= dialectManager.getCurrentParser()
-  e = parser.parse text
-  return _decorate(e)
+# Use `o.dialect` to specify a dialect.  The expression will always be written with the symbols
+# of that dialect.  Without it, the current dialect is used for parsing and, whenever the
+# expression is written, for writing.  (Alternatively `o` can be a parser.)
+parse = (text, o) ->
+  return _decorate(o.parse(text)) if o?.parse?
+  dialect = getDialectIfSpecified(o)
+  parser = (dialect ? dialectManager.getDialect()).getParser()
+  return _decorate(parser.parse(text), dialect)
 exports.parse = parse
-exports.parseUsingSystemParser = (text) ->
+# (Here `o.dialect` affects only how the expression is written.)
+exports.parseUsingSystemParser = (text, o) ->
   parser = dialectManager.getParser('awFOL')
-  return parse(text, parser)
+  return _decorate(parser.parse(text), getDialectIfSpecified(o))
+
+getDialectIfSpecified = (o) ->
+  return undefined unless o?.dialect?
+  return dialectManager.getDialect(o.dialect)
 
 exports.symbols = symbols
-exports.getLanguageNames = util.getLanguageNames
-exports.getPredLanguageName = util.getPredLanguageName
+exports.getLanguageNames = () -> util.getLanguageNames()
+exports.getPredLanguageName = () -> util.getPredLanguageName()
 
 # Use `fol.setDialect` to determine how sentences will be 
 # parsed and toStrung, and which rules of proof the proof checker will use.
@@ -44,7 +53,8 @@ exports._dialectManager = dialectManager
 exports.getTextbookForDialect = (name) ->
   dialectManager.getTextbookForDialect(name)
 # Add some useful functions to an expression and every part of it.
-_decorate = (expression) ->
+# `dialect` is used for writing it.  If missing, the current dialect is used.
+_decorate = (expression, dialect) ->
   walker = (e) ->
     return if e is null # (Because `null` can occur in substitutions.)
     return if _.isArray(e) or _.isString(e) or _.isBoolean(e) or _.isNumber(e)
@@ -59,12 +69,11 @@ _decorate = (expression) ->
       return util.areIdenticalExpressions(e, otherExpression)
     e.clone = () ->
       theClone = util.cloneExpression e
-      _decorate theClone
+      _decorate theClone, dialect
       return theClone
     e.toString = (o) ->
-      o = _.assign {}, o   # (Do not modify the caller’s object.)
-      unless o.replaceSymbols is false
-        o.symbols ?= dialectManager.getSymbols()
+      o = _.assign {dialect}, o   # (Do not modify the caller’s object.)
+      o.replaceSymbols = (o.replaceSymbols isnt false)
       return util.expressionToString e, o
     e.listMetaVariableNames = () ->
       return util.listMetaVariableNames e
@@ -76,11 +85,11 @@ _decorate = (expression) ->
       return result
     e.applyMatches = (matches) ->
       result =  match.apply e, matches
-      _decorate(result)
+      _decorate(result, dialect)
       return result
     e.applySubstitutions = () ->
       result =  substitute.applySubstitutions(e)
-      _decorate(result)
+      _decorate(result, dialect)
       return result
     e.containsSubstitutions = () ->
       _subsFound = false
@@ -92,7 +101,7 @@ _decorate = (expression) ->
     e.getAllSubstitutionInstances = () ->
       res = []
       addToRes = (sentence) -> 
-        res.push( _decorate(sentence) )
+        res.push( _decorate(sentence, dialect) )
         return undefined
       match.doAfterApplyingSubstitutions(e, addToRes)
       return res
@@ -135,11 +144,11 @@ _decorate = (expression) ->
       return unboundVariables
 
     e.negate = () ->
-      return _decorate(op.negate(e))
+      return _decorate(op.negate(e), dialect)
     
     e.convertToPNFsimplifyAndSort = () ->
       newE = normalForm.convertToPNFsimplifyAndSort(e)
-      _decorate(newE)
+      _decorate(newE, dialect)
       return newE
     
     e.isPNFExpressionEquivalent = (other) ->

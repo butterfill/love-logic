@@ -65,7 +65,7 @@ class LineStatus
     @sentenceParsed = @line.sentence?
     @justificationParsed = @line.justification?
     if @line.sentenceErrors?
-      languageNames = util.getLanguageNames()
+      languageNames = util.getLanguageNames(@line.getDialect())
       @addMessage "the sentence you wrote (‘#{@line.sentenceText.trim()}’) is not a sentence or well-formed formula of #{languageNames.join(' or ')}."
     if @line.justificationErrors?
       # console.log @line.justificationErrors

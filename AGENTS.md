@@ -68,9 +68,11 @@ Rules are declared in `proofs/*_rules.coffee`, one file per textbook. Write the 
 
 `rule.from(A).and(B).to(C)` requires each of A and B to be met by a different citation, in any order. (One line can meet both if it is cited twice.) What one requirement matches constrains the others, so a metavariable stands for the same thing throughout. A rule can have alternative forms, given as a list or as `left` and `right`.
 
-## The current dialect is global
+## Dialects
 
-`dialect_manager` holds it, and it is consulted when parsing, when converting to a string and when verifying, not just when parsing. So changing dialect changes how existing proofs are checked and displayed. Tests which set it must restore it.
+A sentence, proof or tree proof can be given a dialect when it is parsed (`{dialect: 'teller'}`). That dialect is then used for everything done with it, including anything derived from it (`clone`, `negate`, ...). Without one, the current dialect is consulted each time: when parsing, when writing and when verifying. So changing the current dialect changes how such proofs are checked and displayed.
+
+The current dialect is global. In code which works with a sentence or proof, do not use it directly: use `line.getDialect()` or `block.getDialect()`, and pass `dialect` on to `fol._decorate`. Tests which set the current dialect must restore it.
 
 ## CoffeeScript
 

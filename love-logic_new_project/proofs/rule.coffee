@@ -259,7 +259,7 @@ class _From
       currentMatches = req.check(line, currentMatches, @, explain)
       break if currentMatches is false
     return {matches:currentMatches, messages}
-  
+
   # Store info about the rule and matches in the line
   # (this is useful for tree proofs).
   recordUse : (line, theMatches) ->
@@ -411,8 +411,8 @@ matches = (sentence) ->
     # TODO : couldn’t make this work!
     # additionalRequirementsMsg : []
     
-    toString : () ->
-      s = pattern.toString()
+    toString : (o) ->
+      s = pattern.toString(o)
       # if @additionalRequirementsMsg? and @additionalRequirementsMsg.length isnt 0
       #   s += 'where ' + additionalRequirementsMsg.join('; and ')
       return s
@@ -565,8 +565,8 @@ exports.replace = (sentence, sub) ->
         currentMatches = test
       return currentMatches
     
-    toString : () ->
-      return "#{pattern.toString()}[#{sub.from.toString()}-->#{sub.to.toString()}]"
+    toString : (o) ->
+      return "#{pattern.toString(o)}[#{sub.from.toString(o)}-->#{sub.to.toString(o)}]"
   }
     
 doesAQuantifierBind = (variableName, expression) ->
@@ -747,8 +747,8 @@ subproof = (premisePattern, conclusionPattern) ->
     return conclusionReq.check(conclusionLine, testPremise2, explain)
     
   checkFunctions = [baseCheck]
-  baseToString = () ->
-    "#{premiseReq.toString()} ⊢ #{conclusionReq.toString()}"
+  baseToString = (o) ->
+    "#{premiseReq.toString(o)} ⊢ #{conclusionReq.toString(o)}"
   toStringFunctions = [baseToString]
   return {
     type : 'subproof'
@@ -777,15 +777,15 @@ subproof = (premisePattern, conclusionPattern) ->
               linesOfProof.push(item) 
         return linesContainPatterns(linesOfProof, listOfSentencesThatMustBeInSubproof, priorMatches)
       checkFunctions.push newCheck
-      newToString = () ->
-        ", where this subproof contains #{(x.toString() for x in listOfSentencesThatMustBeInSubproof).join(' and ')}"
+      newToString = (o) ->
+        ", where this subproof contains #{(x.toString(o) for x in listOfSentencesThatMustBeInSubproof).join(' and ')}"
       toStringFunctions.push newToString
       return @
     
-    toString : () ->
+    toString : (o) ->
       res = ""
       for f in toStringFunctions
-        res += f()
+        res += f(o)
       return res
   }
 exports.subproof = subproof
@@ -895,14 +895,15 @@ matchRequirements = (line, theReqs, explain) ->
 
 # Explain to the proof writer what the rule requires.
 describeRequirements = (line, theReqs) ->
+  o = {symbols:line.getDialect().getSymbols()}
   msg = []
   if theReqs.to?
-    msg.push "on a line with the form #{theReqs.to.toString().replace(/-->/g,'/')}"
+    msg.push "on a line with the form #{theReqs.to.toString(o).replace(/-->/g,'/')}"
   for r in theReqs.from
     if r.type is 'subproof'
-      msg.push " citing a subproof of the form #{r.toString().replace(/-->/g,'/')}"
+      msg.push " citing a subproof of the form #{r.toString(o).replace(/-->/g,'/')}"
     else
-      msg.push " citing a line of the form #{r.toString().replace(/-->/g,'/')}"
+      msg.push " citing a line of the form #{r.toString(o).replace(/-->/g,'/')}"
   return "you can only use #{line.getRuleName()} #{msg.join('; ')}."
 
 areRequirementsMetByTheseLinesAndBlocks = (theReqs, line, citedLineOrdering, citedBlockOrdering, explain) ->
@@ -1114,8 +1115,9 @@ openBranch = (theRules) ->
           if containsRightName
             targetsForThisIdentity.right.push(t)
         sentenceStringsInLinesAbove = (l.sentence.toString({replaceSymbols:true}) for l in linesAbove when l.sentence?)
-        substitutionsLeft = fol.parse("φ[#{leftName}-->#{rightName}]").substitutions
-        substitutionsRight = fol.parse("φ[#{rightName}-->#{leftName}]").substitutions
+        theParser = line.getDialect().getParser()
+        substitutionsLeft = fol.parse("φ[#{leftName}-->#{rightName}]", theParser).substitutions
+        substitutionsRight = fol.parse("φ[#{rightName}-->#{leftName}]", theParser).substitutions
         
         getAllSubstitutionInstances = (sentence, sub) ->
           sentenceClone = sentence.clone()

@@ -12,7 +12,7 @@ import { fol, proof } from '@butterfill/awfol';
 ```
 
 ### Setting the Dialect
-Before parsing, you **must** select a dialect. This determines the parser syntax (e.g., `&` vs `∧`), the output symbols, and the specific proof rules applied during verification.
+Before parsing, select a dialect. (Or specify one each time: `fol.parse(text, { dialect: 'teller' })`, and likewise for `proof.parse`. It is then used for everything done with the result.) This determines the parser syntax (e.g., `&` vs `∧`), the output symbols, and the specific proof rules applied during verification.
 
 **Available Dialects:** `lpl` (default), `forallx`, `teller`, `logicbook`.
 
@@ -177,14 +177,14 @@ The verifier strictly enforces the rules of the active dialect.
 *   **LogicBook**: Uses "D" (Decomposition).
 *   **Teller**: Uses "I/E" and specific names like `weakening`.
 
-Ensure `fol.setDialect(...)` is called before parsing proofs.
+Call `fol.setDialect(...)` before parsing proofs, or specify the dialect: `proof.parse(text, { dialect: 'teller' })`.
 
 ---
 
 ## 5. Troubleshooting
 
-**1. "Unknown parser..."**
-You didn't call `fol.setDialect()`. The library needs to know which grammar to use.
+**1. "unknown dialect ..."**
+There is no dialect with that name. See the list of available dialects above.
 
 **2. `proof.parse` returning a string**
 Unlike `fol.parse` (which throws Errors), `proof.parse` returns the error message string directly on failure. Always check the type of the return value.

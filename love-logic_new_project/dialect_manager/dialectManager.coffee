@@ -52,36 +52,51 @@ dialects =
         treeRules : 'logicbook_tree'
     
 
-# default settings!
-dialectName = 'lpl'
-dialectVersion = "0.1"
-# version is optional
-set = (name, version) ->
-  # convenience: also accept an object
+# What parsing, writing and checking depend on.
+class Dialect
+  constructor : ({@name, @version, @symbolsName, @parserName, @rulesName, @treeRulesName}) ->
+  getSymbols : () -> symbols[@symbolsName]
+  getParser : () -> parsers[@parserName]
+  # (These are looked up when needed because rule sets are registered later.)
+  getRules : () -> ruleSets[@rulesName]
+  getTreeRules : () -> ruleSets[@treeRulesName]
+
+# `name` can also be an object with a `name` and perhaps a `version`, such as a `Dialect`.
+# `version` is optional.
+createDialect = (name, version) ->
   if name.version?
     version = name.version
     name = name.name
-    
   allVersions = dialects[name]?.versions
   throw new Error "unknown dialect ‘#{name}’" unless allVersions?
   unless version?
     version = Math.max(_.keys(allVersions))
   d = allVersions[version]
   throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless d?
-  # (Change nothing until we know that the dialect exists.)
-  dialectName = name
-  dialectVersion = version
-  setSymbols(d.symbols)
-  setCurrentParser(d.parser)  
-  setCurrentRules(d.rules)
-  setTreeRulesName(d.treeRules)
+  return new Dialect({
+    name, version, symbolsName:d.symbols, parserName:d.parser, rulesName:d.rules, treeRulesName:d.treeRules
+  })
+
+# The current dialect is used wherever no dialect is specified.
+currentDialect = undefined
+set = (name, version) ->
+  currentDialect = createDialect(name, version)
+  return undefined
 exports.set = set
-# exports.getCurrentDialect = () ->
-#   return dialects[dialectName].versions[dialectVersion]
+# Change some aspects of the current dialect only.
+modifyCurrentDialect = (changes) ->
+  currentDialect = new Dialect(_.assign({}, currentDialect, changes))
+  return undefined
+
+# Returns the current dialect if `name` is missing.
+exports.getDialect = (name, version) ->
+  return currentDialect unless name?
+  return name if name instanceof Dialect
+  return createDialect(name, version)
 exports.getCurrentDialectNameAndVersion = () ->
-  return {name: dialectName, version: dialectVersion}
+  return {name:currentDialect.name, version:currentDialect.version}
 exports.getTextbookForDialect = (name) ->
-  name ?= dialectName
+  name ?= currentDialect.name
   return dialects[name].textbook
 exports.getAllDialectNamesAndDescriptions = () ->
   dialectNames = _.keys(dialects)
@@ -92,25 +107,17 @@ exports.getAllDialectNamesAndDescriptions = () ->
     res.push { name:key, description:d.description, textbook:d.textbook }
   return res
 
-currentTreeRulesName = undefined
-setTreeRulesName = (name) ->
-  currentTreeRulesName = name
-exports.getTreeRules = () -> ruleSets[currentTreeRulesName]
-  
+exports.getTreeRules = () -> currentDialect.getTreeRules()
 
 exports.listDialects = () ->
   return _.keys(dialects)
   
-currentSymbolsName = undefined
-setSymbols = (name) ->
-  currentSymbolsName = name
-exports.setSymbols = setSymbols
+exports.setSymbols = (name) -> modifyCurrentDialect {symbolsName:name}
 exports.getSymbols = (name) ->
   unless name?
-    return symbols[currentSymbolsName]
+    return currentDialect.getSymbols()
   return symbols[name]
-exports.getSymbolsName = () ->
-  return currentSymbolsName
+exports.getSymbolsName = () -> currentDialect.symbolsName
 
 parsers = 
   awFOL : require '../parser/awFOL'
@@ -118,35 +125,26 @@ parsers =
   teller : require '../parser/tellerFOL'
   forallx : require '../parser/forallxFOL'
   logicbookFOL : require '../parser/logicbookFOL'
-currentParserName = undefined
 exports.registerParser = (name, parser) ->
   parsers[name] = parser
 exports.getParser = (name) -> 
   unless name of parsers
     throw new Error "unknown parser #{name}"
   return parsers[name]
-exports.getCurrentParser = () -> 
-  return parsers[currentParserName]
-exports.getCurrentParserName = () -> 
-  return currentParserName
-setCurrentParser = (name) ->
+exports.getCurrentParser = () -> currentDialect.getParser()
+exports.getCurrentParserName = () -> currentDialect.parserName
+exports.setCurrentParser = (name) ->
   unless name of parsers
     throw new Error "unknown parser ‘#{name}’"
-  currentParserName = name
-exports.setCurrentParser = setCurrentParser
+  modifyCurrentDialect {parserName:name}
 
   
 ruleSets = {}
 exports.registerRuleSet = (name, rules) ->
   ruleSets[name] = rules
-currentRulesName = 'fitch'
-exports.getCurrentRules = () -> 
-  return ruleSets[currentRulesName]
-exports.getCurrentRulesName = () -> 
-  return currentRulesName
-setCurrentRules = (name) ->
-  currentRulesName = name
-exports.setCurrentRules = setCurrentRules
+exports.getCurrentRules = () -> currentDialect.getRules()
+exports.getCurrentRulesName = () -> currentDialect.rulesName
+exports.setCurrentRules = (name) -> modifyCurrentDialect {rulesName:name}
 
 # A default:
 set('lpl')

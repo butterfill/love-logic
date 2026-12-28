@@ -44,7 +44,7 @@ _decorate = (aProof) ->
   
   aProof.clone = (o) ->
     txt = aProof.toString()
-    return parse(txt, o)
+    return parse(txt, _.assign({dialect:aProof.getRoot().dialect}, o))
   
   # Useful for displaying tree proofs
   aProof.detachChildren = () ->
@@ -143,7 +143,7 @@ _decorate = (aProof) ->
     aProof.walk walker
     txt = ""
     maxSentenceLength = _.max( ((x.sentence?.length + x.indentation?.length) for x in walker.result)  )
-    symbols = dialectManager.getSymbols()
+    symbols = aProof.getDialect().getSymbols()
     tickSymbol = symbols.tick or '✓'
     tickSymbol = "#{tickSymbol} "
     for line in walker.result
@@ -156,9 +156,14 @@ _decorate = (aProof) ->
     return txt.trim()
     
 
+# Use `o.dialect` to specify a dialect.  This determines how the proof is parsed, checked and
+# written whatever the current dialect is.
 parse = (proofText, o) ->
+  # (Throw if there is no such dialect: that is not a mistake in the proof.)
+  dialect = dialectManager.getDialect(o.dialect) if o?.dialect?
   try
     block = blockParser.parse proofText, o
+    block.dialect = dialect if dialect?
     addLineNumbers.to block, o
     addJustification.to block, o
     addSentences.to block, o

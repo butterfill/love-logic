@@ -231,7 +231,8 @@ expressionToString = (expression, o) ->
   if o.symbols?
     o.replaceSymbols = true
   else 
-    o.symbols = dialectManager.getSymbols()
+    # (Even if we are not replacing symbols, these determine things like the use of brackets.)
+    o.symbols = dialectManager.getDialect(o.dialect).getSymbols()
   
   # Help with debug 
   for test in [_.isBoolean, _.isNumber, _.isString, _.isArray]
@@ -589,9 +590,10 @@ expressionHasSub = (expression, sub) ->
 exports.expressionHasSub = expressionHasSub
 
 # returns, e.g., ['FOL'] or ['SL','QL']
-exports.getLanguageNames = () ->
-  propLanguageName = dialectManager.getSymbols()?.propLanguageName
-  predLanguageName = dialectManager.getSymbols()?.predLanguageName or 'quantificational logic'
+exports.getLanguageNames = (dialect) ->
+  symbols = dialectManager.getDialect(dialect).getSymbols()
+  propLanguageName = symbols?.propLanguageName
+  predLanguageName = symbols?.predLanguageName or 'quantificational logic'
   res = [predLanguageName]
   if propLanguageName? and propLanguageName isnt predLanguageName
     res.unshift(propLanguageName)

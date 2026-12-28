@@ -109,6 +109,20 @@ If you do not set the dialect, the default is `lpl`.
 
 All the package's entry points share the current dialect. (In 1.2.0 and earlier, each had its own.)
 
+### Specifying a dialect instead
+
+Prefer this in a server, or wherever more than one dialect is in use:
+
+```js
+const expr = fol.parse('Fa & Gb', { dialect: 'teller' });
+const theProof = proof.parse(proofText, { dialect: 'forallx' });
+const treeProof = tree.decorateTreeProof(stored, { dialect: 'logicbook' });
+```
+
+What you get always uses that dialect, whatever the current dialect is or becomes: for writing, for checking, and for anything derived from it, such as `theProof.clone()`. The dialect is not stored by `.toString()` or `.toBareTreeProof()`, so store it separately. An unknown dialect throws an error, even from `proof.parse`.
+
+`fol.parseUsingSystemParser(text, { dialect })` reads the system's own notation and writes in the dialect given.
+
 ### Consequence for agents
 
 Do not assume calls are independent if your code changes the dialect midway through a task. If a workflow mixes dialect-sensitive operations, set the dialect immediately before the operation that needs it.
@@ -126,8 +140,8 @@ const expr = fol.parse('Fa');
 
 Main methods:
 
-- `fol.parse(text, parser?)`
-- `fol.parseUsingSystemParser(text)`
+- `fol.parse(text, options?)`
+- `fol.parseUsingSystemParser(text, options?)`
 - `fol.setDialect(name, version?)`
 - `fol.getCurrentDialectNameAndVersion()`
 - `fol.getAllDialectNamesAndDescriptions()`
@@ -137,16 +151,16 @@ Main methods:
 - `fol.getSymbols(name?)`
 - `fol.symbols`
 
-### `fol.parse(text, parser?)`
+### `fol.parse(text, options?)`
 
-Use when you want parsing under the current dialect.
+Parses under the dialect given by `options.dialect` or, without this, the current dialect. (`options` can also be a parser.)
 
 Behavior:
 
 - returns a decorated expression object
 - throws on parse failure
 
-### `fol.parseUsingSystemParser(text)`
+### `fol.parseUsingSystemParser(text, options?)`
 
 Use when you need to parse using the built-in system parser regardless of the current dialect.
 
@@ -344,7 +358,7 @@ This matters because the library is not uniform across modules.
 
 ## Best practices for agents
 
-## 1. Set the dialect explicitly
+## 1. Specify the dialect, or set it explicitly
 
 Especially before:
 

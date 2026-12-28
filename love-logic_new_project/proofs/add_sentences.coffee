@@ -20,7 +20,7 @@ to = (block) ->
       line = item
       line.sentenceText = item.content
       try
-        line.sentence = fol.parse line.sentenceText
+        line.sentence = fol.parse line.sentenceText, {dialect:block.dialect}
       catch e
         line.sentenceErrors = e.message
       
