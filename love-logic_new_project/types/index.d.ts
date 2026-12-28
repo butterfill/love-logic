@@ -202,7 +202,7 @@ export interface ProofLine {
   /** Why the sentence cannot be parsed. */
   sentenceErrors?: string;
   status: ProofStatus;
-  /** Always `true` for blank lines and dividers. */
+  /** Checks this step only. Cited steps need not verify. Always true for blanks and dividers. */
   verify(): boolean;
   /** Same as `status.getMessage()`. */
   getErrorMessage(): string;
@@ -220,7 +220,8 @@ export interface Proof {
   parent?: Proof;
   /**
    * Uses the rules of the dialect given when parsing. If none was given, uses the current
-   * dialect, which may have changed since.
+   * dialect, which may have changed since. Checks the steps as a natural deduction,
+   * even when parsed with treeProof. Does not check for a particular premise or goal.
    */
   verify(): boolean;
   /** Only call this after `verify`. (Before that, most mistakes are not listed.) */
@@ -243,7 +244,7 @@ export interface Proof {
 }
 
 export interface ProofParseOptions extends DialectOption {
-  /** Allow different branches to use the same line numbers. */
+  /** Allows duplicate labels. For tree verification use TreeProof.verify(). */
   treeProof?: boolean;
 }
 
@@ -338,10 +339,11 @@ export interface TreeProof {
   toSequent(): string;
   /** The parsed proof, or an error message string when it cannot be parsed. */
   toProofObject(): Proof | string;
-  /** Requires a dialect with rules for trees: `lpl` or `logicbook`. */
+  /** Checks steps so far, including any branch markers. Requires lpl or logicbook. */
   verify(): { isCorrect: boolean; errorMessages: string };
   /** A new tree proof using its dialect's symbols, or an error message string. */
   convertToSymbols(): TreeProof | string;
+  /** The branch queries inspect markers only. Also check verify().isCorrect. */
   areAllBranchesClosed(): boolean;
   areAllBranchesClosedOrOpen(): boolean;
   hasOpenBranch(): boolean;
