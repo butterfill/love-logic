@@ -29,3 +29,25 @@ Extending the suite
 - Add a test only if it is informative or protects against a plausible mistake which the tests above would miss. Good candidates are bugs which have been fixed, and choices which validity does not settle (e.g. which valid steps a textbook’s rule does not allow).
 - Follow the existing pattern of requiring the CoffeeScript sources and using `chai.assert`/`expect`.
 - Every test should have a body: Mocha reports a title on its own as pending.
+
+## Compare two builds locally
+
+Before a refactor, save the self-contained ESM bundle from the baseline. Build each revision with its own lockfile.
+
+```sh
+npm ci
+npm run build
+baseline=$(mktemp -d)/index.mjs
+cp dist/index.mjs "$baseline"
+```
+
+After the change, in the same shell, run the following from the package directory.
+
+```sh
+npm run build
+AWFOL_BASELINE="$baseline" npm test -- --require ./scripts/compare.cjs
+```
+
+This optional Mocha hook collects distinct input strings from the current tests. It tries each in every proof dialect from the baseline and compares the two built packages. It checks parsing, printed output, free variables, evaluation in one example world, natural deduction verdicts and messages, and tree verification in LPL and Logic Book. Inputs include malformed proofs and examples written for other dialects.
+
+A difference fails the run and prints one JSON object on stderr with the input and both outcomes. Inspect these before deciding whether a change is intentional. Equal results say nothing about untried inputs, calling sequences or whether both builds make the same mistake. Keep the countermodel checks and package tests.
