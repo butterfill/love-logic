@@ -62,7 +62,7 @@ function compileCoffeeFile(srcPath, relPath) {
 
 function sanitizeGeneratedParser(source) {
   return source.replace(
-    /exports\.main = function commonjsMain\(args\) \{[\s\S]*?if \(typeof module !== 'undefined' && require\.main === module\) \{\s*exports\.main\(process\.argv\.slice\(1\)\);\s*\}\s*/m,
+    /exports\.main = function commonjsMain\s*\(args\) \{[\s\S]*?if \(typeof module !== 'undefined' && require\.main === module\) \{\s*exports\.main\(process\.argv\.slice\(1\)\);\s*\}\s*/m,
     ''
   );
 }

@@ -231,6 +231,7 @@ Run the full verification matrix:
 
 `npm run test:all` runs:
 
+- a check that the parsers match their grammars
 - the historical Mocha/CoffeeScript test suite
 - docs doctests
 - example programs
@@ -241,8 +242,7 @@ Run the full verification matrix:
 
 - Parser grammars live in `parser/*.jison`.
 - Generated parsers are checked in.
-- If you edit a grammar, regenerate it with `jison`, for example:
-  - `npx jison parser/awFOL.jison -o parser/awFOL.js`
+- If you edit a grammar, run `npm run build:parsers`. The tests fail if a parser does not match its grammar.
 
 ## Documentation
 
