@@ -23,8 +23,6 @@
 #
 # Verifying requires a dialect which has rules for trees (see `treeRules` in `dialectManager`).
 
-_ = require 'lodash'
-
 proof = require './proof'
 {anythingOtherThanABranchOccursAfterABranch} = require './add_verification'
 dialectManager = require '../dialect_manager/dialectManager'
@@ -45,7 +43,7 @@ decorateNodes = (node, parent, dialect) ->
   node.parent = parent if parent?
   # (Each node has this because it may be removed from the tree.)
   node.dialect = dialect if dialect?
-  _.assign node, treeProofMethods
+  Object.assign node, treeProofMethods
   decorateNodes(c, node, dialect) for c in node.children
   return node
 
@@ -134,7 +132,7 @@ treeProofMethods =
   getFirstLineNumber : () ->
     return 1 unless @parent?
     # Siblings share a starting line. Recompute it only once per level.
-    longest = _.max(sib.proofText.split('\n').length for sib in @parent.getSibs())
+    longest = Math.max((sib.proofText.split('\n').length for sib in @parent.getSibs())...)
     return @parent.getFirstLineNumber() + longest
   getLastLineNumber : () ->
     return @getFirstLineNumber() + @proofText.split('\n').length - 1
@@ -166,7 +164,7 @@ treeProofMethods =
     unless dialectManager.getDialect(@dialect).getTreeRules()?
       return {isCorrect:false, errorMessages:"Tree proofs require a dialect with tree rules (logicbook or lpl)."}
     theProof = @toProofObject()
-    return {isCorrect:false, errorMessages:theProof} if _.isString(theProof)
+    return {isCorrect:false, errorMessages:theProof} if typeof theProof is 'string'
     isCorrect = theProof.verifyTree()
     return {isCorrect, errorMessages:theProof.listErrorMessages()}
 
@@ -177,21 +175,21 @@ treeProofMethods =
 
   areAllBranchesClosed : () ->
     theProof = @toProofObject()
-    return false if _.isString(theProof)
+    return false if typeof theProof is 'string'
     return theProof.areAllBranchesClosed()
   areAllBranchesClosedOrOpen : () ->
     theProof = @toProofObject()
-    return false if _.isString(theProof)
+    return false if typeof theProof is 'string'
     return theProof.areAllBranchesClosedOrOpen()
   hasOpenBranch : () ->
     theProof = @toProofObject()
-    return false if _.isString(theProof)
+    return false if typeof theProof is 'string'
     return theProof.hasOpenBranch()
 
   # A list of sentences.
   getPremises : () ->
     theProof = @toProofObject()
-    return [] if _.isString(theProof)
+    return [] if typeof theProof is 'string'
     return theProof.getPremises()
 
 
@@ -214,7 +212,7 @@ convertProofToNodes = (theProof) ->
 # (On `o`, see `decorateTreeProof`.)
 fromSequent = (sequentText, o) ->
   theProof = proof.parse(sequentText, {treeProof:true, dialect:o?.dialect})
-  return theProof if _.isString(theProof)
+  return theProof if typeof theProof is 'string'
   # Detaching the branches would silently move later lines above them.
   if anythingOtherThanABranchOccursAfterABranch(theProof)
     return "A tree proof cannot continue at the same level after branching."

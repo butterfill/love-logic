@@ -93,7 +93,8 @@ function buildRuntimeTree() {
 }
 
 async function bundleEntry(entryPoint, outfile, options = {}) {
-  await esbuild.build({
+  const { metafile } = await esbuild.build({
+    metafile: true,
     entryPoints: [entryPoint],
     outfile,
     bundle: true,
@@ -104,6 +105,9 @@ async function bundleEntry(entryPoint, outfile, options = {}) {
     sourcemap: false,
     logLevel: 'info'
   });
+  // The package has no dependencies. (Without this check, one would be silently bundled.)
+  const dependency = Object.keys(metafile.inputs).find((file) => file.includes('node_modules/'));
+  if (dependency) throw new Error(`The package should not depend on ${dependency}`);
 }
 
 function copyReExportingEntry(name) {

@@ -1,5 +1,3 @@
-_ = require 'lodash'
-
 symbols = require('../symbols')
 
 
@@ -70,7 +68,7 @@ createDialect = (name, version) ->
   allVersions = dialects[name]?.versions
   throw new Error "unknown dialect ‘#{name}’" unless allVersions?
   unless version?
-    version = Math.max(_.keys(allVersions)...)
+    version = Math.max(Object.keys(allVersions)...)
   throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless Object::hasOwnProperty.call(allVersions, version)
   d = allVersions[version]
   return new Dialect({
@@ -85,7 +83,7 @@ set = (name, version) ->
 exports.set = set
 # Change some aspects of the current dialect only.
 modifyCurrentDialect = (changes) ->
-  currentDialect = new Dialect(_.assign({}, currentDialect, changes))
+  currentDialect = new Dialect(Object.assign({}, currentDialect, changes))
   return undefined
 
 # Returns the current dialect if `name` is missing.
@@ -100,7 +98,7 @@ exports.getTextbookForDialect = (name) ->
   throw new Error "unknown dialect ‘#{name}’" unless Object::hasOwnProperty.call(dialects, name)
   return dialects[name].textbook
 exports.getAllDialectNamesAndDescriptions = () ->
-  dialectNames = _.keys(dialects)
+  dialectNames = Object.keys(dialects)
   res = []
   for key in dialectNames
     d = dialects[key]
@@ -111,7 +109,7 @@ exports.getAllDialectNamesAndDescriptions = () ->
 exports.getTreeRules = () -> currentDialect.getTreeRules()
 
 exports.listDialects = () ->
-  return _.keys(dialects)
+  return Object.keys(dialects)
   
 exports.setSymbols = (name) -> modifyCurrentDialect {symbolsName:name}
 exports.getSymbols = (name) ->

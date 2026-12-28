@@ -1,5 +1,3 @@
-_ = require 'lodash'
-
 dialectManager = require('./dialect_manager/dialectManager')
 
 # The attributes of an expression which are themselves expressions (or lists of them), in the
@@ -16,6 +14,11 @@ PARTS = [
 # The other attributes which matter to what an expression is, all with primitive values.
 # (Attributes about how it was written, like `symbol` and `location`, are not listed.)
 VALUES = ['type', 'name', 'letter', 'value']
+
+isPrimitive = (value) -> typeof value in ['boolean', 'number', 'string']
+exports.isPrimitive = isPrimitive
+
+exports.uniq = (list) -> Array.from(new Set(list))
 
 
 # `fn` is told where it is by its second argument, `position`.  This has these properties,
@@ -40,7 +43,7 @@ walkMutate = (expression, fn, o) -> traverse(expression, fn, o, true)
 exports.walkMutate = walkMutate
 
 traverse = (expression, fn, o, mutate, position={}) ->
-  if _.isArray(expression)
+  if Array.isArray(expression)
     if mutate
       return (traverse(e, fn, o, true, position) for e in expression)
     traverse(e, fn, o, false, position) for e in expression
@@ -58,7 +61,7 @@ traverse = (expression, fn, o, mutate, position={}) ->
     continue unless expression[part]? or (part is 'to' and expression.type is 'substitution')
     partPosition = position
     if part of POSITIONS
-      partPosition = _.assign {}, position, {"#{POSITIONS[part]}":true}
+      partPosition = Object.assign {}, position, {"#{POSITIONS[part]}":true}
     result = traverse(expression[part], fn, o, mutate, partPosition)
     expression[part] = result if mutate
 
@@ -67,6 +70,7 @@ traverse = (expression, fn, o, mutate, position={}) ->
 
 # The attributes with primitive values come first because comparing them is quick 
 # and usually enough to show that two expressions differ.
+exports.PARTS = PARTS
 ATTRIBUTES = VALUES.concat(PARTS)
 exports.ATTRIBUTES = ATTRIBUTES
 
@@ -91,8 +95,8 @@ walkCompare = (firstExp, otherExp, comparator, o={}) ->
   if typeof firstExp isnt 'object' or typeof otherExp isnt 'object'
     return (firstExp is otherExp)
   
-  if _.isArray(firstExp) or _.isArray(otherExp)
-    return false unless _.isArray(firstExp) and _.isArray(otherExp) 
+  if Array.isArray(firstExp) or Array.isArray(otherExp)
+    return false unless Array.isArray(firstExp) and Array.isArray(otherExp) 
     return false unless firstExp.length is otherExp.length
     for e, idx in firstExp
       return false unless walkCompare(e, otherExp[idx], comparator)
@@ -117,11 +121,9 @@ find = (expression, finder) ->
   
   return undefined if expression is null
   
-  for test in [_.isBoolean, _.isNumber, _.isString]
-    if test(expression)
-      return undefined
+  return undefined if isPrimitive(expression)
   
-  if _.isArray(expression)
+  if Array.isArray(expression)
     for x in expression
       decision = find(x, finder)
       return decision unless decision is undefined
@@ -177,7 +179,7 @@ _delExtraneousProperties = (expression) ->
   for attr in ['location','symbol','parent']
     delete(expression[attr]) if attr of expression
   for own attr, value of expression
-    if _.isFunction value
+    if typeof value is 'function'
       delete(expression[attr])
   return expression
 exports.delExtraneousProperties = delExtraneousProperties
@@ -191,11 +193,9 @@ cloneExpression = (expression) ->
   if expression is null
     return null
 
-  for test in [_.isBoolean, _.isNumber, _.isString]
-    if test(expression)
-      return expression
+  return expression if isPrimitive(expression)
   
-  if _.isArray(expression)
+  if Array.isArray(expression)
     return (cloneExpression(x) for x in expression)
   
   _clone = {}
@@ -207,10 +207,21 @@ cloneExpression = (expression) ->
 
 exports.cloneExpression = cloneExpression
 
+# Like `cloneExpression`, but keeps everything else attached to each part, such as `symbol`
+# and methods.  (These are not themselves cloned.)
+cloneWithExtras = (expression) ->
+  return expression if expression is null or isPrimitive(expression)
+  return (cloneWithExtras(x) for x in expression) if Array.isArray(expression)
+  _clone = Object.assign {}, expression
+  for attr in PARTS
+    _clone[attr] = cloneWithExtras(expression[attr]) if expression[attr]?
+  return _clone
+exports.cloneWithExtras = cloneWithExtras
+
 # Create a string representation of a fol expression.
 # It uses the symbols that were specified when the expression was parsed (where these exist) unless param `o.replaceSymbols` is true or `o.symbols` is specified.
 expressionToString = (expression, o) ->
-  o = _.assign {}, o   # (Do not modify the caller’s object.)
+  o = Object.assign {}, o   # (Do not modify the caller’s object.)
   if o.symbols?
     o.replaceSymbols = true
   else 
@@ -218,9 +229,7 @@ expressionToString = (expression, o) ->
     o.symbols = dialectManager.getDialect(o.dialect).getSymbols()
   
   # Help with debug 
-  for test in [_.isBoolean, _.isNumber, _.isString, _.isArray]
-    if test(expression)
-      return "#{expression}"
+  return "#{expression}" if isPrimitive(expression) or Array.isArray(expression)
 
   # This counter is used to index the symbols when param `o.wrapWithDivs` is true.
   symbolNum = 0
@@ -230,11 +239,9 @@ expressionToString = (expression, o) ->
     
     symbolNum += 1
     
-    for test in [_.isBoolean, _.isNumber, _.isString]
-      if test(e)
-        return "#{e}"
+    return "#{e}" if isPrimitive(e)
 
-    if _.isArray(e)
+    if Array.isArray(e)
       if o.symbols.predicationBracketsAndCommas is false
         return e.join('')
       else
@@ -322,8 +329,7 @@ expressionToString = (expression, o) ->
   if o.replaceSymbols
     eClone = cloneExpression expression
   else
-    # Use `_.cloneDeep` to preserve extraneous properties here
-    eClone = _.cloneDeep expression
+    eClone = cloneWithExtras expression
   expressionStr = walkMutate eClone, walker
   
   _cleanUp = 

@@ -12,8 +12,6 @@
 #
 #
 
-_ = require 'lodash'
-
 jp = require './justification_parser'
 
 # We are going to apply the same `cleanNumber` function to line number references
@@ -82,13 +80,13 @@ to = (block) ->
       return undefined if block.type isnt 'block'
 
       block.getConclusion = () ->
-        last = _.last block.content
+        last = block.content.slice(-1)[0]
         if last?.type is 'line' and last.sentence?
           return last.sentence
         return false # There is no conclusion
       
       block.getPremises = () ->
-        premiseLines = _.filter( block.content, (item) ->
+        premiseLines = block.content.filter( (item) ->
           return false unless item.type is 'line'
           return false unless item.sentence?
           return false unless item.justification?.rule?.connective is 'premise'

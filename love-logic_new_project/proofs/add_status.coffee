@@ -7,8 +7,6 @@
 # `add_justification`.
 #
 
-_ = require 'lodash'
-
 fol = require '../fol'
 substitute = require '../substitute'
 util = require '../util'
@@ -72,7 +70,7 @@ class LineStatus
     if @line.type is 'line' and not @line.justification? and not @line.justificationErrors?
       @addMessage "you supplied no justification for this line."
     # These messages do not depend on verification.
-    @_parsingMessages = _.clone @messages
+    @_parsingMessages = @messages.slice()
       
   
   addMessage : (text) -> 
@@ -83,7 +81,7 @@ class LineStatus
   # Remove all messages except those about parsing the line.
   resetMessages : () ->
     @clearMessages()
-    @messages = _.clone @_parsingMessages
+    @messages = @_parsingMessages.slice()
   # An 'although' message is one that describes something correct about the
   # use of the rule. (e.g. 'although your conclusion has the right form ...')
   # Further 'although' messages are joined to the first one.
@@ -95,7 +93,6 @@ class LineStatus
       @addMessage "although #{text}"
   getMessage : () ->
     return "" if @messages.length is 0
-    # @messages = _.uniq(@messages)
     isCorrectText = ("not correct because" unless @verified) or ("correct but")
     msg = "This line is #{isCorrectText} #{@messages[0]}"
     if @messages.length > 1

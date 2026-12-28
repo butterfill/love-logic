@@ -8,8 +8,6 @@
 #        to : awFOL.parse 'φ'
 #  ```
 
-_ = require 'lodash'
-
 util = require './util'
 dialectManager = require('./dialect_manager/dialectManager')
 awFOL = dialectManager.getParser('awFOL')
@@ -203,7 +201,7 @@ exports.doSub = doSub
 doSubRecursive = (expression, sub, o={}) ->
   walker = (e) ->
     return e if e is null
-    return e if _.isArray(e)
+    return e if Array.isArray(e)
     return e if e.type? and e.type is 'box'
     return doSub(e, sub)
   return util.walkMutate(expression, walker)
@@ -224,7 +222,7 @@ replace =  (expression, whatToReplace, o={}) ->
   toFind = whatToReplace.from
   toReplace = whatToReplace.to
   walker = (e, position) ->
-    return e if e is null or _.isArray(e)
+    return e if e is null or Array.isArray(e)
 
     # Do not replace expressions or names in substitutions.
     return e if position.inSub
@@ -255,7 +253,7 @@ applySubstitutions = (expression) ->
   # and walking outwards, so that `(A[A-->B] and C)[B-->D]` returns `D and C`.
   walker = (e) ->
     return e if not e?.substitutions?
-    theSubs = _.cloneDeep e.substitutions
+    theSubs = e.substitutions
     delete e.substitutions
     for s in theSubs
       whatToReplace =
@@ -266,7 +264,7 @@ applySubstitutions = (expression) ->
       e = replace(e, whatToReplace, {stopAtBinder})
     return e
     
-  e = _.cloneDeep expression
+  e = util.cloneWithExtras expression
   try
     return util.walkMutate(e, walker)
   catch e 
@@ -287,13 +285,13 @@ _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   return true if util.areIdenticalExpressions(first, second)
   
   # Lists (e.g. of the terms in a predicate) must agree item by item.
-  if _.isArray(first) or _.isArray(second)
-    return false unless _.isArray(first) and _.isArray(second) and first.length is second.length
+  if Array.isArray(first) or Array.isArray(second)
+    return false unless Array.isArray(first) and Array.isArray(second) and first.length is second.length
     for item, idx in first
       return false unless _isOneASubstitutionInstanceOfTheOther(item, second[idx], sub)
     return true
   # Primitive values (e.g. of `true`) and `null` have no parts, so can only be identical.
-  return false unless _.isObject(first) and _.isObject(second)
+  return false if first is null or second is null or util.isPrimitive(first) or util.isPrimitive(second)
   
   testParts = (first, second) ->
     for attr in util.ATTRIBUTES

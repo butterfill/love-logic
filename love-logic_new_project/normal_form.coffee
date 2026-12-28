@@ -3,11 +3,16 @@
 # that some trivial differences (e.g. ordering of conjuncts) are ignored.
 
 
-_ = require 'lodash'
 
 util = require './util'
 match = require './match'
 substitute = require './substitute'
+
+# (Someone may have a variable called, e.g., `constructor`.)
+has = (object, key) -> Object::hasOwnProperty.call(object, key)
+
+areSameNames = (left, right) ->
+  left.length is right.length and left.every((name, idx) -> name is right[idx])
 
 
 
@@ -70,20 +75,19 @@ renameVariables = (expression, newVariableBaseName) ->
   # `scope` is a map from the names of variables which are bound at this point 
   # to their new names; `getNewName` provides a new name for each quantifier.
   walkWithScope = (e, scope, getNewName, fn) ->
-    return unless _.isObject(e) # (E.g. `null` can occur in substitutions.)
-    if _.isArray(e)
+    return if e is null or util.isPrimitive(e) # (E.g. `null` can occur in substitutions.)
+    if Array.isArray(e)
       walkWithScope(item, scope, getNewName, fn) for item in e
       return
     if e.type is 'variable'
-      # (`_.has` in case someone has a variable called, e.g., `constructor`.)
-      fn e, (scope[e.name] if _.has(scope, e.name))
+      fn e, (scope[e.name] if has(scope, e.name))
       return
     if e.boundVariable?
       # Extend a copy of `scope` so that the enclosing binding (if any) 
       # is intact when we get to whatever comes after this quantifier.
-      scope = _.clone scope
+      scope = Object.assign({}, scope)
       scope[e.boundVariable.name] = getNewName()
-    for attr in ['box', 'substitutions', 'from', 'to', 'boundVariable', 'termlist', 'term', 'left', 'right']
+    for attr in util.PARTS
       walkWithScope(e[attr], scope, getNewName, fn) if e[attr]?
     return
   
@@ -94,7 +98,7 @@ renameVariables = (expression, newVariableBaseName) ->
   newVarIdx = 0
   getNewName = ->
     newVarIdx += 1
-    newVarIdx += 1 while _.has(freeNames, "#{newVariableBaseName}#{newVarIdx}")
+    newVarIdx += 1 while has(freeNames, "#{newVariableBaseName}#{newVarIdx}")
     return "#{newVariableBaseName}#{newVarIdx}"
   walkWithScope expression, {}, getNewName, (variable, newName) ->
     return unless newName?
@@ -301,7 +305,7 @@ arePrefixedQuantifiersEquivalent = (left, right, _inProgress) ->
     # First check that the boundVariables we collected previously match.
     _inProgress.leftBoundVariables.sort()
     _inProgress.rightBoundVariables.sort()
-    return false unless _.isEqual(_inProgress.leftBoundVariables, _inProgress.rightBoundVariables)
+    return false unless areSameNames(_inProgress.leftBoundVariables, _inProgress.rightBoundVariables)
     
     # Everything matches so far: reset the list of bounded variables for the next quantifier sequence.
     _inProgress.leftBoundVariables = []

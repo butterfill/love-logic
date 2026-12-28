@@ -6,8 +6,6 @@
 # for evaluating sentences in worlds and verifying counterexamples, and for
 # building truth tables.
 
-_ = require 'lodash'
-
 util = require './util'
 match = require './match'
 substitute = require './substitute'
@@ -57,7 +55,7 @@ exports.getTextbookForDialect = (name) ->
 _decorate = (expression, dialect) ->
   walker = (e) ->
     return if e is null # (Because `null` can occur in substitutions.)
-    return if _.isArray(e) or _.isString(e) or _.isBoolean(e) or _.isNumber(e)
+    return if Array.isArray(e) or util.isPrimitive(e)
     
     e.walk = (fn) ->
       util.walk e, (part) -> fn(part)
@@ -72,7 +70,7 @@ _decorate = (expression, dialect) ->
       _decorate theClone, dialect
       return theClone
     e.toString = (o) ->
-      o = _.assign {dialect}, o   # (Do not modify the caller’s object.)
+      o = Object.assign {dialect}, o   # (Do not modify the caller’s object.)
       o.replaceSymbols = (o.replaceSymbols isnt false)
       return util.expressionToString e, o
     e.listMetaVariableNames = () ->
@@ -122,8 +120,9 @@ _decorate = (expression, dialect) ->
         _predicates.push {name:expression.name, arity:expression.termlist.length}
         return undefined 
       e.walk predicateFinder
-      eq = (p1) -> "#{p1.name}*&!#{p1.arity}"
-      return _.uniqBy( _predicates, eq )
+      isFirst = (p1, idx) ->
+        idx is _predicates.findIndex((p2) -> p2.name is p1.name and p2.arity is p1.arity)
+      return _predicates.filter(isFirst)
         
 
     # Get all sentence letters in the expression
@@ -139,7 +138,7 @@ _decorate = (expression, dialect) ->
     # Return the names of any variables not bound by a quantifier
     e.getFreeVariableNames = () ->
       allTerms = util.listTerms(e)
-      allVariableNames = _.uniq( (t.name for t in allTerms when t.type is 'variable') )
+      allVariableNames = util.uniq( (t.name for t in allTerms when t.type is 'variable') )
       unboundVariables = (v for v in allVariableNames when normalForm.isVariableFree(v, e))
       return unboundVariables
 
