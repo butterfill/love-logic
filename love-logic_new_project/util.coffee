@@ -26,26 +26,22 @@ POSITIONS =
   from : 'inSubLeft'        # (Everything `inSubLeft` is also `inSub`.)
   boundVariable : 'inBoundVariable'
 
-# Walk through `expression` depth-first applying `fn` to mutate it.
-# This will visit termlists, terms, and bound variables.
-# It will also visit substitution lists, individual substitutions 
-# and their components (like `τ` and `α` in `φ[τ-->α]`) and boxes (like `[a]φ`).
-#
-# Note that `fn` can receive null when visiting substitutions like `ψ[α-->null]`.
-#
-# `fn` takes an expression, term or substitution, and `position` (see above), and returns
-# what should replace the expression, term or substitution.
-#
-# If you don't need to change `expression`, use `.walk` to save having to
-# return things.
-#
-# Use `o.stopAtBinder` to ignore any quantifier binding this variable, and all it contains.
-#
-# NB: This (and all the walking things) will throw if given `undefined`;
-# this is useful because getting `undefined` is almost certainly an error.
-walkMutate = (expression, fn, o, position={}) ->
-  if _.isArray(expression)  #e.g. it's a termlist, or `substitutions`
-    return (walkMutate(e, fn, o, position) for e in expression)
+# Both walks visit children before parents, including null in ψ[α-->null].
+# Only walkMutate writes the callback's return values back into the tree.
+walk = (expression, fn, o) ->
+  traverse(expression, fn, o, false)
+  return expression
+exports.walk = walk
+
+walkMutate = (expression, fn, o) -> traverse(expression, fn, o, true)
+exports.walkMutate = walkMutate
+
+traverse = (expression, fn, o, mutate, position={}) ->
+  if _.isArray(expression)
+    if mutate
+      return (traverse(e, fn, o, true, position) for e in expression)
+    traverse(e, fn, o, false, position) for e in expression
+    return
 
   if expression is null
     return fn(expression, position)
@@ -60,19 +56,10 @@ walkMutate = (expression, fn, o, position={}) ->
     partPosition = position
     if part of POSITIONS
       partPosition = _.assign {}, position, {"#{POSITIONS[part]}":true}
-    expression[part] = walkMutate(expression[part], fn, o, partPosition)
+    result = traverse(expression[part], fn, o, mutate, partPosition)
+    expression[part] = result if mutate
 
   return fn(expression, position)
-exports.walkMutate = walkMutate
-
-
-# Like `walkMutate`, but the return value from `fn` is discarded.
-walk = (expression, fn, o) ->
-  visit = (e, position) ->
-    fn(e, position)
-    return e
-  return walkMutate(expression, visit, o)
-exports.walk = walk  
 
 
 # The attributes with primitive values come first because comparing them is quick 
@@ -481,11 +468,11 @@ _typeComparator = (left, right) ->
   
 # Returns a list of terms in `expression`.
 # (What is returned are the actual terms (objects), not their names.)
-# This does not include variables attached to a quantifier.
+# Includes the variable attached to a quantifier.
 listTerms = (expression) ->
   terms = []
   fn = (expression) ->
-    if expression.type in ['variable','name','term_metavariable']
+    if expression?.type in ['variable','name','term_metavariable']
       terms.push(expression)
   walk expression, fn
   return terms

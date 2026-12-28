@@ -101,7 +101,7 @@ _decorate = (expression, dialect) ->
     e.getAllSubstitutionInstances = () ->
       res = []
       addToRes = (sentence) -> 
-        res.push( _decorate(sentence, dialect) )
+        res.push(if sentence is e then e else _decorate(sentence, dialect))
         return undefined
       match.doAfterApplyingSubstitutions(e, addToRes)
       return res
@@ -144,7 +144,10 @@ _decorate = (expression, dialect) ->
       return unboundVariables
 
     e.negate = () ->
-      return _decorate(op.negate(e), dialect)
+      # The operand is shared and already decorated. Only the root is new.
+      negation = op.negate(e)
+      walker(negation)
+      return negation
     
     e.convertToPNFsimplifyAndSort = () ->
       newE = normalForm.convertToPNFsimplifyAndSort(e)
