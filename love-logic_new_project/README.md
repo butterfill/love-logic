@@ -255,7 +255,7 @@ Run the full verification matrix:
 
 - The source code remains CoffeeScript-based and the existing runtime behavior is intentionally preserved.
 - The package now ships a documented ESM interface and handwritten TypeScript declarations for the supported public API.
-- `_browserify/` is retained as historical context, but the supported browser artifact is now produced by `npm run build`.
+- The browser bundle is produced by `npm run build`.
 - The new browser bundle is not a drop-in replacement for the old one: it provides `window.tree` without the functions for displaying and editing tree proofs. The original (Meteor) version of `love-logic-server` needs those, so it stays on its own copy of the old bundle. New releases are for its replacement.
 
 ## Project status and license

@@ -16,8 +16,7 @@ const excludedDirs = new Set([
   'node_modules',
   'scripts',
   'test',
-  'test-package',
-  '_browserify'
+  'test-package'
 ]);
 
 function cleanDir(dirPath) {

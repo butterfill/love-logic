@@ -2,7 +2,7 @@
 # tree proofs are now in `love-logic_new_project/proofs/tree_proof.coffee`, which is
 # part of the package.  Make any changes there.
 #
-# This module is made global as `tree` in `awfol.browserifyme.coffee`
+# This module was made global as `tree` in the old browser bundle (`awfol.browserifyme.coffee`, now deleted)
 # (as are `fol` and `proof`).
 #
 # Also depends on these (which, it is assumed, are global)
