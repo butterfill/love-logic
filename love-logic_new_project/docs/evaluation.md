@@ -21,4 +21,6 @@ A world has:
 - `names`: which object each name refers to
 - `predicates`: the extension of each predicate, as a list of tuples (even for predicates with one place, so `P: [[1],[2]]`)
 
-`evaluate` throws if a name has no referent or a variable is free.
+Evaluation short-circuits. It throws if it reaches a name with no referent or a free variable.
+
+Use simple IDs for domain elements when possible. The same comparison applies to identity, membership in the domain and the entries of predicate tuples. Arrays and plain records compare by content. Two distinct JavaScript maps or sets represent different objects even when they have identical entries.

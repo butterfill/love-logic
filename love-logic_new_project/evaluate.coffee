@@ -10,6 +10,22 @@ evaluate = (sentenceText, world) ->
   e = new Evaluator(sentenceText, world)
   return e.evaluate()
 
+# Identity, domain membership and predicate tuples use the same equality.
+# Lodash 4 compares several more kinds of object by contents than Lodash 3 did.
+# Keep those distinct, even inside a tuple or record.
+compareObjects = (a, b) ->
+  return true if a is b
+  return undefined unless _.isObjectLike(a)
+  switch Object::toString.call(a)
+    when '[object Map]', '[object Set]', '[object ArrayBuffer]', '[object DataView]' then return false
+    when '[object BigInt64Array]', '[object BigUint64Array]', '[object Symbol]'
+      return false
+    when '[object Date]'
+      return false if _.isNaN(+a)
+  return undefined # Use the ordinary deep comparison.
+
+sameValue = (a, b) -> _.isEqualWith(a, b, compareObjects)
+
 # Useful to have a prototype so we can keep track of
 # the world in which we're evaluating the sentence, and 
 # the values assigned to variables (for evaluating quantifiers).
@@ -59,10 +75,10 @@ Evaluator::evaluate = (sentence) ->
     values = @instantiate_terms(sentence.termlist)
     if sentence.type is 'identity'
       [left, right] = values
-      return _.isEqual(left, right) and _.some(@world.domain, (object) -> _.isEqual(object, left))
+      return sameValue(left, right) and _.some(@world.domain, (object) -> sameValue(object, left))
     # `values` must be one of the tuples in the predicate’s extension.  (So a tuple with
     # too many members doesn’t count: `F(a)` isn’t true because `F` is true of [a,b].)
-    return _.some @world.predicates?[sentence.name], (tuple) -> _.isEqual(tuple, values)
+    return _.some @world.predicates?[sentence.name], (tuple) -> sameValue(tuple, values)
   
   if sentence.type is 'existential_quantifier' or sentence.type is 'universal_quantifier'
     boundVariable = sentence.boundVariable

@@ -70,6 +70,15 @@ test('describing and evaluating a sentence', () => {
   assert.equal(sentence.toString({ symbols: symbols.default }), '∀x(R(x,a) → R(x,b))');
 });
 
+test('identity and predicate tuples agree on distinct domain objects', () => {
+  const a = new Map([[1, 2]]);
+  const b = new Map([[2, 1]]);
+  const world = { domain: [a, b], names: { a, b }, predicates: { F: [[a]] } };
+  assert.equal(fol.parse('a=b').evaluate(world), false);
+  assert.equal(fol.parse('F(b)').evaluate(world), false);
+  assert.equal(fol.parse('F(a)').evaluate(world), true);
+});
+
 test('matching and substituting', () => {
   const pattern = fol.parse('φ and F(α)');
   assert.deepEqual(pattern.listMetaVariableNames().inExpression, ['φ', 'α']);
