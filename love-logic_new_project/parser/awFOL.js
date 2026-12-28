@@ -73,7 +73,7 @@
 */
 var awFOL = (function(){
 var o=function(k,v,o,l){for(o=o||{},l=k.length;l--;o[k[l]]=v);return o},$V0=[1,4],$V1=[1,5],$V2=[1,6],$V3=[1,7],$V4=[1,8],$V5=[1,9],$V6=[1,11],$V7=[1,14],$V8=[1,15],$V9=[1,18],$Va=[1,19],$Vb=[1,16],$Vc=[1,21],$Vd=[1,22],$Ve=[1,23],$Vf=[1,24],$Vg=[1,25],$Vh=[1,26],$Vi=[1,27],$Vj=[1,32],$Vk=[5,10,13,14,15,16,17,18,27,29,36,38],$Vl=[1,40],$Vm=[5,10,13,14,15,16,17,18,26,27,29,36,38],$Vn=[2,34],$Vo=[5,7,9,10,11,13,14,15,16,17,18,19,20,21,23,26,27,29,30,31,32,33,35,36,38],$Vp=[7,9,10,11,19,20,21,23,30,31,32,33,35],$Vq=[5,10,13,14,15,16,17,18,29,36,38],$Vr=[5,10,29,36,38],$Vs=[29,36];
-var parser = {trace: function trace() { },
+var parser = {trace: function trace () { },
 yy: {},
 symbols_: {"error":2,"expressions":3,"e":4,"EOF":5,"box":6,"existential_quantifier":7,"quantifier_variable":8,"(":9,")":10,"universal_quantifier":11,"variable_or_metavariable":12,"and":13,"or":14,"nand":15,"nor":16,"arrow":17,"double_arrow":18,"not":19,"true":20,"false":21,"sentence_letter_or_expression_variable":22,"predicate":23,"termlist":24,"term":25,"identity":26,"[":27,"substitution_list":28,"]":29,"expression_variable":30,"sentence_letter":31,"variable":32,"term_metavariable":33,"name_or_metavariable":34,"name":35,",":36,"substitution":37,"substitution_symbol":38,"null":39,"$accept":0,"$end":1},
 terminals_: {2:"error",5:"EOF",7:"existential_quantifier",9:"(",10:")",11:"universal_quantifier",13:"and",14:"or",15:"nand",16:"nor",17:"arrow",18:"double_arrow",19:"not",20:"true",21:"false",23:"predicate",26:"identity",27:"[",29:"]",30:"expression_variable",31:"sentence_letter",32:"variable",33:"term_metavariable",35:"name",36:",",38:"substitution_symbol",39:"null"},
@@ -187,7 +187,7 @@ break;
 },
 table: [{3:1,4:2,6:3,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,27:[1,13],30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{1:[3]},{5:[1,20],13:$Vc,14:$Vd,15:$Ve,16:$Vf,17:$Vg,18:$Vh,27:$Vi},{4:29,5:[1,28],7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{8:30,9:$Vj,12:31,32:$V9,33:$Va},{4:36,7:[1,33],9:$V1,11:[1,34],12:35,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{8:37,9:$Vj,12:31,32:$V9,33:$Va},{4:38,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},o($Vk,[2,16]),o($Vk,[2,17]),o($Vk,[2,18]),{9:[1,39]},{26:$Vl},{33:[1,43],34:41,35:[1,42]},o($Vk,[2,23]),o($Vk,[2,24]),o($Vm,[2,33]),o($Vm,$Vn),o($Vo,[2,25]),o($Vo,[2,26]),{1:[2,1]},{4:44,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:45,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:46,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:47,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:48,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:49,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:53,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:52,28:50,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb,37:51},{1:[2,2]},{5:[1,54],13:$Vc,14:$Vd,15:$Ve,16:$Vf,17:$Vg,18:$Vh,27:$Vi},{4:55,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},o($Vp,[2,29]),{12:56,32:$V9,33:$Va},{8:57,9:$Vj,12:31,32:$V9,33:$Va},{8:58,9:$Vj,12:31,32:$V9,33:$Va},{10:[1,59],26:$Vn},{10:[1,60],13:$Vc,14:$Vd,15:$Ve,16:$Vf,17:$Vg,18:$Vh,27:$Vi},{4:61,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},o($Vq,[2,15],{27:$Vi}),{12:17,24:62,25:63,32:$V9,33:$Va,35:$Vb},{12:17,25:64,32:$V9,33:$Va,35:$Vb},{29:[1,65]},{29:[2,27]},{29:[2,28]},o($Vq,[2,9],{27:$Vi}),o($Vq,[2,10],{27:$Vi}),o($Vq,[2,11],{27:$Vi}),o($Vq,[2,12],{27:$Vi}),o($Vr,[2,13],{13:$Vc,14:$Vd,15:$Ve,16:$Vf,27:$Vi}),o($Vr,[2,14],{13:$Vc,14:$Vd,15:$Ve,16:$Vf,27:$Vi}),{29:[1,66]},{29:[2,35],36:[1,67]},{26:$Vl,38:[1,68]},{13:$Vc,14:$Vd,15:$Ve,16:$Vf,17:$Vg,18:$Vh,27:$Vi,38:[1,69]},{1:[2,3]},o($Vq,[2,4],{27:$Vi}),{10:[1,70]},{4:55,7:$V0,9:$V1,10:[1,71],11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:61,7:$V0,9:$V1,10:[1,72],11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:73,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},o($Vk,[2,21]),o($Vq,[2,6],{27:$Vi}),{10:[1,74]},{10:[2,31],36:[1,75]},o($Vk,[2,20]),o([5,7,9,11,19,20,21,23,30,31,32,33,35],[2,41]),o($Vk,[2,22]),{4:53,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:52,28:76,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb,37:51},{12:17,25:77,32:$V9,33:$Va,35:$Vb,39:[1,78]},{4:79,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb,39:[1,80]},o($Vp,[2,30]),{4:81,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},{4:82,7:$V0,9:$V1,11:$V2,12:17,19:$V3,20:$V4,21:$V5,22:10,23:$V6,25:12,30:$V7,31:$V8,32:$V9,33:$Va,35:$Vb},o($Vq,[2,8],{27:$Vi}),o($Vk,[2,19]),{12:17,24:83,25:63,32:$V9,33:$Va,35:$Vb},{29:[2,36]},o($Vs,[2,37]),o($Vs,[2,38]),o($Vs,[2,39],{13:$Vc,14:$Vd,15:$Ve,16:$Vf,17:$Vg,18:$Vh,27:$Vi}),o($Vs,[2,40]),o($Vq,[2,5],{27:$Vi}),o($Vq,[2,7],{27:$Vi}),{10:[2,32]}],
 defaultActions: {20:[2,1],28:[2,2],42:[2,27],43:[2,28],54:[2,3],76:[2,36],83:[2,32]},
-parseError: function parseError(str, hash) {
+parseError: function parseError (str, hash) {
     if (hash.recoverable) {
         this.trace(str);
     } else {
@@ -475,7 +475,7 @@ showPosition:function () {
     },
 
 // test the lexed token: return FALSE when not a match, otherwise return token
-test_match:function (match, indexed_rule) {
+test_match:function(match, indexed_rule) {
         var token,
             lines,
             backup;
@@ -605,7 +605,7 @@ next:function () {
     },
 
 // return next match that has a token
-lex:function lex() {
+lex:function lex () {
         var r = this.next();
         if (r) {
             return r;
@@ -615,12 +615,12 @@ lex:function lex() {
     },
 
 // activates a new lexer condition state (pushes the new lexer condition state onto the condition stack)
-begin:function begin(condition) {
+begin:function begin (condition) {
         this.conditionStack.push(condition);
     },
 
 // pop the previously active lexer condition state off the condition stack
-popState:function popState() {
+popState:function popState () {
         var n = this.conditionStack.length - 1;
         if (n > 0) {
             return this.conditionStack.pop();
@@ -630,7 +630,7 @@ popState:function popState() {
     },
 
 // produce the lexer rule set which is active for the currently active lexer condition state
-_currentRules:function _currentRules() {
+_currentRules:function _currentRules () {
         if (this.conditionStack.length && this.conditionStack[this.conditionStack.length - 1]) {
             return this.conditions[this.conditionStack[this.conditionStack.length - 1]].rules;
         } else {
@@ -639,7 +639,7 @@ _currentRules:function _currentRules() {
     },
 
 // return the currently active lexer condition state; when an index argument is provided it produces the N-th previous condition state, if available
-topState:function topState(n) {
+topState:function topState (n) {
         n = this.conditionStack.length - 1 - Math.abs(n || 0);
         if (n >= 0) {
             return this.conditionStack[n];
@@ -649,7 +649,7 @@ topState:function topState(n) {
     },
 
 // alias for begin(condition)
-pushState:function pushState(condition) {
+pushState:function pushState (condition) {
         this.begin(condition);
     },
 
@@ -740,7 +740,7 @@ if (typeof require !== 'undefined' && typeof exports !== 'undefined') {
 exports.parser = awFOL;
 exports.Parser = awFOL.Parser;
 exports.parse = function () { return awFOL.parse.apply(awFOL, arguments); };
-exports.main = function commonjsMain(args) {
+exports.main = function commonjsMain (args) {
     if (!args[1]) {
         console.log('Usage: '+args[0]+' FILE');
         process.exit(1);

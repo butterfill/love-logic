@@ -482,21 +482,6 @@ describe "match (module)", ->
       matches = match.find expression, pattern
       expect(matches).not.to.be.false
       
-    # # TODO: this fails; I think it’s fine because the proofs work, and I’ve
-    # # just forgotton how `find.match` works with substitutions.
-    # it "matches `[α]φ[τ-->α]` to `[a] F(a)`", ->
-    #   pattern1 = fol.parse 'exists τ φ'
-    #   expression1 = fol.parse 'exists x F(x)'
-    #   priorMatches = match.find expression1, pattern1
-    #   console.log(JSON.stringify(priorMatches,null,4))
-    #   pattern = fol.parse '[α]φ[τ-->α]'
-    #   console.log(pattern.toString())
-    #   expression = fol.parse '[a] F(a)'
-    #   matches = match.find expression, pattern, priorMatches
-    #   expect(matches).not.to.be.false
-    
-      
-
   describe '`.find` with expressions that are not closed wffs', ->
     it "matches 'all x not φ' in 'all x (not (F(x) and G(x)))", ->
       pattern = fol.parse 'all x not φ'

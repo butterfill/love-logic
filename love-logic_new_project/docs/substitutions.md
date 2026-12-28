@@ -1,20 +1,23 @@
-# Substitutions and Matching
+# Substitutions and matching
 
-Work with metavariables, substitutions, and pattern matching.
-
-Below, we find a pattern and apply matches. This doctest should print two lines: the match object keys and the instantiated formula.
+A pattern contains metavariables: `φ`, `ψ` and `χ` match any sentence; `α`, `β` and `τ` match terms.
 
 ```coffee doctest
 fol = require './fol'
-util = require './util'
-pattern = fol.parse 'exists x P(x)'
-expr = fol.parse 'exists x P(x) and Q(x)'
-matches = expr.findMatches pattern
-console.log Array.isArray(Object.keys(matches))  #=> true
-inst = expr.applyMatches matches
-console.log inst.toString()
+fol.setDialect 'lpl'
+pattern = fol.parse 'φ arrow ψ'
+matches = fol.parse('(A and B) arrow C').findMatches pattern
+console.log Object.keys(matches).sort().join()   #=> φ,ψ
+console.log fol.parse('ψ arrow φ').applyMatches(matches).toString()   #=> C → (A ∧ B)
+console.log fol.parse('A or B').findMatches pattern   #=> false
 ```
 
-Notes:
-- For robust tests, write specific patterns as in the unit tests using `match` utilities.
-- See `test/test.match.coffee` for more detailed examples.
+`[α-->β]` replaces `α` with `β`:
+
+```coffee doctest
+fol = require './fol'
+fol.setDialect 'lpl'
+console.log fol.parse('(F(a) and G(a))[a-->b]').applySubstitutions().toString()   #=> F(b) ∧ G(b)
+```
+
+An empty set of matches is a success, so compare with `false`. `AGENTS.md` explains more about how matching and substitution behave.

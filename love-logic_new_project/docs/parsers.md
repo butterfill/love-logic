@@ -6,11 +6,13 @@ Multiple FOL dialects are supported through grammar files in `parser/` and selec
 - Symbols for each dialect are in `symbols.coffee`.
 - Generated parser JS files are checked in (e.g., `parser/awFOL.js`).
 
-Regenerate a parser after changing a `.jison` file:
+Regenerate the parsers after changing a grammar:
 
 ```bash
-npx jison parser/awFOL.jison -o parser/awFOL.js
+npm run build:parsers
 ```
+
+`npm run test:parsers` (part of `npm run test:all`) fails if a parser does not match its grammar. This compares the files exactly, so the version of `jison` is fixed in `package.json`.
 
 Quick parse doctest (system parser `awFOL` via `fol`):
 

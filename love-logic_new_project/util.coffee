@@ -78,6 +78,7 @@ exports.walk = walk
 # The attributes with primitive values come first because comparing them is quick 
 # and usually enough to show that two expressions differ.
 ATTRIBUTES = VALUES.concat(PARTS)
+exports.ATTRIBUTES = ATTRIBUTES
 
 # Walk through `firstExp` and `otherExp` comparing them with `comparator`.
 # Stop as soon as `comparator` returns false.
@@ -197,14 +198,6 @@ cloneExpression = (expression) ->
   
   # # Some things might be slow because `cloneExpression` is used a lot
   # # in doing substitutions (which get looped quite a bit).
-  # # The following helps to trace where the calls are coming from 
-  # # (which is basically `findMatches`, `match.apply`, and the walker
-  # # in `substitute.replace`)
-  # try
-  #   throw new Error "view stack"
-  # catch e
-  #   console.log "\tclone #{expressionToString expression} \t by #{e.stack.split('\n')[2].slice(0,20)} \t #{e.stack.split('\n')[3].slice(0,20)} \t #{e.stack.split('\n')[4].slice(0,20)} "
-  
   if expression is null
     return null
 
@@ -561,14 +554,6 @@ termTypes = [
   'term_metavariable_hat'
 ]
 exports.termTypes = termTypes
-
-atomicSentenceTypes = [
-  'sentence_letter'
-  'expression_variable'
-  'identity'
-  'predicate'
-]
-exports.atomicSentenceTypes = atomicSentenceTypes
 
 # Return true if an expression contains substitutions.
 expressionContainsSubstitutions = (expression) ->

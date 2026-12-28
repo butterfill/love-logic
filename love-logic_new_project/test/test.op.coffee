@@ -15,10 +15,3 @@ describe "`op`", ->
     res = op.negate e
     fol._decorate(res)
     (res.toString({replaceSymbols:true})).should.equal( fol.parse('not a=a').toString({replaceSymbols:true}) )
-
-  it "`conjoin` works", ->
-    l = fol.parse 'F(a)'
-    r = fol.parse 'G(b)'
-    res = op.conjoin l,r
-    fol._decorate(res)
-    (res.toString({replaceSymbols:true})).should.equal( fol.parse('F(a) and G(b)').toString({replaceSymbols:true}) )

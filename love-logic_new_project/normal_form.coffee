@@ -30,40 +30,6 @@ prenexNormalForm = (expression) ->
     return e
   result = util.exhaust result, pnf
 
-  # # The above dnf thing is slow; it can be sped up by applying subsitutions
-  # # in smaller sets as follows 
-  # # (but this makes it less obvious the alogrithm will always work).
-  # ```
-  # # First move the quantifiers out.
-  # quantifiersOut = (expression) ->
-  #   result = expression
-  #   for sub in [subs.not_all, subs.not_exists
-  #               subs.all_and_left, subs.all_and_right
-  #               subs.all_or_left, subs.all_or_right
-  #               subs.exists_and_left, subs.exists_and_right
-  #               subs.exists_or_left,  subs.exists_or_right
-  #             ]
-  #     result = doSubRecursive result, sub
-  #   return result
-  # result = util.exhaust result, quantifiersOut
-  #
-  # # Then fix the body: push negations all the way in to the atomic formulae.
-  # demorgan = (expression) ->
-  #   result = expression
-  #   for sub in [subs.dbl_neg, subs.demorgan1, subs.demorgan2]
-  #     result = doSubRecursive result, sub
-  #   return result
-  # result = util.exhaust result, demorgan
-  #
-  # # Finally, move disjunctions into conjunctions
-  # dnf = (expression) ->
-  #   result = expression
-  #   for sub in [subs.cnf_left, subs.cnf_right]
-  #     result = doSubRecursive result, sub
-  #   return result
-  # result = util.exhaust result, dnf
-  # ```
-  
   return result
   
 exports.prenexNormalForm = prenexNormalForm
@@ -443,16 +409,7 @@ exports._getVariableOrder = _getVariableOrder
 eliminateRedundancyInPNF = (expression) ->
   fn = (expression) ->
     for name, sub of substitute.subs_eliminate_redundancy
-      # The commented code here and below illustrates how to record the 
-      # substitutions applied -- could be useful in giving feedback to 
-      # students when exercises involve writing substutions schemes.
-      # pre = util.cloneExpression expression
       expression = substitute.doSubRecursive expression, sub
-      # if not util.areIdenticalExpressions(pre,expression)
-      #   console.log "eliminateRedundancyInPNF:"
-      #   console.log "\t from: #{util.expressionToString pre}"
-      #   console.log "\t to: #{util.expressionToString expression}"
-      #   console.log "\t using #{util.expressionToString sub.from} -> #{util.expressionToString sub.to} "
     expression = sortPNFExpression(expression)
   result = util.exhaust expression, fn
   result = removeQuantifiersThatBindNothing result

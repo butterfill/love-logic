@@ -2,8 +2,6 @@
 
 Parse and verify Fitch-style natural deduction proofs.
 
-The doctest below parses a minimal proof and verifies it. It should print `true`.
-
 ```coffee doctest
 fol = require './fol'
 fol.setDialect 'lpl'
@@ -13,16 +11,16 @@ text = '''
   |---
   | A            reit 1
 '''
-pr1 = proof.parse text
-norm = pr1.toString({numberLines:true})
-pr = proof.parse norm
+pr = proof.parse text
 console.log pr.verify()  #=> true
 ```
 
 Notes:
-- Proof lines accept comments with `//` for justifications.
-- Subproofs are introduced with `|` and `---` as in the tests.
-- The rules applied depend on the current dialect; default is `lpl`.
+- `proof.parse` returns a string if the text cannot be parsed, so check for this first.
+- A justification follows `//` or at least three spaces.
+- Subproofs are shown with `|` or by indentation. A line like `---` divides premises from what follows.
+- Lines may be numbered. If not, they are numbered by position, counting dividers and blank lines.
+- The rules which apply depend on the dialect; the default is `lpl`.
 
 Subproof example (implication introduction):
 
@@ -36,9 +34,7 @@ text = '''
    | B         reit 1
   A arrow B    arrow intro 2-3
 '''
-pr1 = proof.parse text
-norm = pr1.toString({numberLines:true})
-pr = proof.parse norm
+pr = proof.parse text
 console.log pr.verify()  #=> true
 ```
 
@@ -54,9 +50,7 @@ text = '''
    | B         reit 1
   A arrow B    arrow intro 2-3
 '''
-pr1 = proof.parse text
-norm = pr1.toString({numberLines:true})
-pr = proof.parse norm
+pr = proof.parse text
 console.log pr.verify()  #=> true
 ```
 

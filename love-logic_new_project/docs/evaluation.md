@@ -1,22 +1,24 @@
 # Evaluation
 
-Evaluate FOL sentences against a world. Worlds specify a domain, name-to-object mapping, and predicate extensions.
-
-The example below should run without errors (doctested). It prints `true`.
+Find out whether a sentence is true in a world.
 
 ```coffee doctest
 fol = require './fol'
-# Default dialect is 'lpl' (already set).
-expr = fol.parse 'exists x P(x)'
+fol.setDialect 'lpl'
 world =
   domain: [1,2]
-  names: {}
+  names: {a:1, b:2}
   predicates:
     P: [[1]]
-console.log expr.evaluate world
+    R: [[1,2]]
+console.log "exists: #{fol.parse('exists x P(x)').evaluate world}"   #=> exists: true
+console.log "all: #{fol.parse('all x P(x)').evaluate world}"   #=> all: false
+console.log "relation: #{fol.parse('R(a,b)').evaluate world}"   #=> relation: true
 ```
 
-World shape:
-- `domain`: list of objects in the world
-- `names`: map from constant names to domain objects (e.g., `{a: 1}`)
-- `predicates`: predicate name to a list of tuples in its extension (e.g., `P: [[1],[2]]`, `R: [[1,2]]`)
+A world has:
+- `domain`: a list of objects
+- `names`: which object each name refers to
+- `predicates`: the extension of each predicate, as a list of tuples (even for predicates with one place, so `P: [[1],[2]]`)
+
+`evaluate` throws if a name has no referent or a variable is free.

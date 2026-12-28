@@ -70,7 +70,7 @@ createDialect = (name, version) ->
   allVersions = dialects[name]?.versions
   throw new Error "unknown dialect ‘#{name}’" unless allVersions?
   unless version?
-    version = Math.max(_.keys(allVersions))
+    version = Math.max(_.keys(allVersions)...)
   d = allVersions[version]
   throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless d?
   return new Dialect({

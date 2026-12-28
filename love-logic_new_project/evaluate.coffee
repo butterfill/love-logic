@@ -22,12 +22,8 @@ Evaluator = (sentenceText, @world) ->
   # it is a map from variable names to lists of the objects assigned to them, innermost
   # quantifier last.  (The list is empty when no quantifier currently binds the variable.)
   @varStack = {}
-  # @logSentence()
   return @
   
-Evaluator::logSentence = ->
-  console.log "sentence #{JSON.stringify @sentence, null, 4}"  
-
 Evaluator::evaluate = (sentence) ->
   sentence = sentence ? @sentence
   
@@ -75,7 +71,7 @@ Evaluator::evaluate = (sentence) ->
       @varStack[variableName] = []
     self = @
     theTest = _.some if sentence.type is 'existential_quantifier' 
-    theTest = _.all if sentence.type is 'universal_quantifier' 
+    theTest = _.every if sentence.type is 'universal_quantifier' 
     return theTest @world.domain, (object) ->
       self.varStack[variableName].push(object)
       res = self.evaluate sentence.left

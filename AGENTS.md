@@ -1,6 +1,6 @@
 # Working on this repository
 
-The active code is in `love-logic_new_project/`, published as `@butterfill/awfol`. Everything else at the top level is old and unused; do not copy from it or be misled by it in searches (e.g. `substitute.js`).
+The active code is in `love-logic_new_project/`, published as `@butterfill/awfol`. `ui_components/` is the old editor for tree proofs, kept for reference until there is a new one: it is not used, so do not copy from it or be misled by it in searches. (Other old code was deleted, but is in the git history.)
 
 If you want to use the package rather than change it, read `love-logic_new_project/README-awfol-library-AGENTS.md` instead.
 
@@ -78,4 +78,4 @@ The current dialect is global. In code which works with a sentence or proof, do 
 
 Assigning to a variable in a function overwrites a variable of the same name at the top of the file, including imported modules. This caused a serious bug: a local `rule = ...` replaced the module `rule`. Check the names at the top of the file before naming a variable.
 
-Parsers (`parser/*.js`, `proofs/justification_parser.js`) are generated from grammars. Edit the grammar, not the parser.
+Parsers (`parser/*.js`, `proofs/justification_parser.js`) are generated from grammars. Edit the grammar, not the parser, then run `npm run build:parsers`.

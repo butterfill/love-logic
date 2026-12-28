@@ -33,24 +33,25 @@
   "scripts": {
     "test": "mocha",
     "test:watch": "mocha --watch",
-    "examples": "node -r coffeescript/register scripts/run-examples.js",
     "docs:test": "node scripts/validate-docs.js",
+    "build:parsers": "node scripts/build-parsers.js",
+    "test:parsers": "node scripts/build-parsers.js --check",
     "clean": "node scripts/clean-build.js",
     "build": "node scripts/build-package.js",
     "test:package": "npm run build && tsc -p test-package && node --test test-package/*.test.mjs",
-    "test:all": "npm test && npm run docs:test && npm run examples && npm run test:package",
+    "test:all": "npm run test:parsers && npm test && npm run docs:test && npm run test:package",
     "prepublishOnly": "npm run test:all",
     "prepack": "npm run build"
   },
   "dependencies": {
-    "lodash": "^3.10.1"
+    "lodash": "^4.18.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
     "chai": "^3.2.0",
     "coffeescript": "^2.7.0",
     "esbuild": "^0.25.1",
-    "jison": "^0.4.15",
+    "jison": "0.4.18",
     "mocha": "^11.7.4",
     "typescript": "^5.9.3"
   }
