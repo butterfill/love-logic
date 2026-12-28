@@ -85,6 +85,7 @@ to = (proof) ->
           return verifyLine(aLine, proof, theRules)
         aLine.verifyTree = (theRules) ->
           theRules ?= dialectManager.getTreeRules()
+          return rejectForLackOfTreeRules(aLine) unless theRules?
           return verifyLine(aLine, proof, theRules)
         aLine.canLineBeTicked = () ->
           return canLineBeTicked(aLine)
@@ -94,6 +95,12 @@ to = (proof) ->
   
   proof.verifyTree = (theRules) ->
     theRules ?= dialectManager.getTreeRules()
+    unless theRules?
+      proof.walk
+        visit : (item) ->
+          item.verifyTree() if item.type in ['line', 'close_branch', 'open_branch']
+          return undefined # keep walking
+      return false
     test1 = proof.verify(theRules)
     return false if test1 is false
     # console.log "verify done"
@@ -112,6 +119,15 @@ to = (proof) ->
     
 exports.to = to
 
+
+# (Without this, `verifyLine` would use the dialect’s natural deduction rules.)
+rejectForLackOfTreeRules = (line) ->
+  line.status.verificationAttempted = true
+  line.status.resetMessages()
+  delete line.rulesChecked
+  line.status.verified = false
+  line.status.addMessage "the current dialect has no rules for tree proofs."
+  return false
 
 anythingOtherThanABranchOccursAfterABranch = (proof) ->
   branches = proof.getChildren()

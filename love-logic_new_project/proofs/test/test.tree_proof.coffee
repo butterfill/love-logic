@@ -78,6 +78,12 @@ describe "tree_proof", ->
         result = tree.makeTreeProof("A   Premise").verify()
         expect(result.isCorrect).to.be.false
         expect(result.errorMessages).to.contain("tree rules")
+        # The same goes for the methods of a parsed proof.
+        p = proof.parse("not not Fa\n---\nFa   DN 1")
+        expect(p.verify()).to.be.true
+        expect(p.verifyTree()).to.be.false
+        expect(p.listErrorMessages()).to.contain("no rules for tree proofs")
+        expect(p.getLine(3).verifyTree()).to.be.false
       finally
         fol.setDialect('logicbook')
     it "does not interfere with checking other proofs afterwards", ->

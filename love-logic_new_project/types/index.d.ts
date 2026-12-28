@@ -27,9 +27,6 @@ export interface ExpressionStringifyOptions {
   replaceSymbols?: boolean;
   /**
    * Use these symbols instead of the current dialect's.
-   *
-   * Note: `toString` sets this on the object it is given, so use a new options object each
-   * time. (Otherwise the symbols will not change when the dialect does.)
    */
   symbols?: Symbols;
 }
@@ -251,7 +248,8 @@ export interface FolApi {
   parseUsingSystemParser(text: string): DecoratedExpression;
   /**
    * Change the global dialect used by parsing, stringification, and proof checking.
-   * All the package's entry points share it. Throws if there is no such dialect.
+   * All the package's entry points share it. Throws if there is no such dialect
+   * (or version), leaving the current one unchanged.
    */
   setDialect(name: DialectName | DialectNameAndVersion, version?: string | number): void;
   getCurrentDialectNameAndVersion(): DialectNameAndVersion;

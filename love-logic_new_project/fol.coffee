@@ -62,7 +62,7 @@ _decorate = (expression) ->
       _decorate theClone
       return theClone
     e.toString = (o) ->
-      o ?= {}
+      o = _.assign {}, o   # (Do not modify the caller’s object.)
       unless o.replaceSymbols is false
         o.symbols ?= dialectManager.getSymbols()
       return util.expressionToString e, o

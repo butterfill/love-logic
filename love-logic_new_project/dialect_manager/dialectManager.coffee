@@ -62,12 +62,15 @@ set = (name, version) ->
     version = name.version
     name = name.name
     
-  dialectName = name
-  allVersions = dialects[name].versions
+  allVersions = dialects[name]?.versions
+  throw new Error "unknown dialect ‘#{name}’" unless allVersions?
   unless version?
     version = Math.max(_.keys(allVersions))
-  dialectVersion = version
   d = allVersions[version]
+  throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless d?
+  # (Change nothing until we know that the dialect exists.)
+  dialectName = name
+  dialectVersion = version
   setSymbols(d.symbols)
   setCurrentParser(d.parser)  
   setCurrentRules(d.rules)
