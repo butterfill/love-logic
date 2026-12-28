@@ -2,111 +2,82 @@ _ = require 'lodash'
 
 dialectManager = require('./dialect_manager/dialectManager')
 
-# Walk through `expression` depth-first (unless `o.topDown`) applying `fn` to mutate it.
+# The attributes of an expression which are themselves expressions (or lists of them), in the
+# order they are visited.  To add an attribute, add it here or to `VALUES` (and to
+# `ExpressionParts` in `types/index.d.ts`).
+PARTS = [
+  'box'
+  'substitutions', 'from', 'to'       # for substitutions
+  'boundVariable'
+  'termlist'
+  'term'                              # for boxes
+  'left', 'right'
+]
+# The other attributes which matter to what an expression is, all with primitive values.
+# (Attributes about how it was written, like `symbol` and `location`, are not listed.)
+VALUES = ['type', 'name', 'letter', 'value']
+
+
+# `fn` is told where it is by its second argument, `position`.  This has these properties,
+# each `true` for a part of an expression and for everything within that part.
+POSITIONS =
+  box : 'inBox'
+  substitutions : 'inSub'
+  from : 'inSubLeft'        # (Everything `inSubLeft` is also `inSub`.)
+  boundVariable : 'inBoundVariable'
+
+# Walk through `expression` depth-first applying `fn` to mutate it.
 # This will visit termlists, terms, and bound variables.
 # It will also visit substitution lists, individual substitutions 
 # and their components (like `τ` and `α` in `φ[τ-->α]`) and boxes (like `[a]φ`).
 #
 # Note that `fn` can receive null when visiting substitutions like `ψ[α-->null]`.
 #
-# `fn` takes an expression, term, substitutions, termlist and returns.
+# `fn` takes an expression, term or substitution, and `position` (see above), and returns
+# what should replace the expression, term or substitution.
 #
 # If you don't need to change `expression`, use `.walk` to save having to
 # return things.
 #
+# Use `o.stopAtBinder` to ignore any quantifier binding this variable, and all it contains.
+#
 # NB: This (and all the walking things) will throw if given `undefined`;
 # this is useful because getting `undefined` is almost certainly an error.
-walkMutate = (expression, fn, o) ->
+walkMutate = (expression, fn, o, position={}) ->
   if _.isArray(expression)  #e.g. it's a termlist, or `substitutions`
-    return (walkMutate(e,fn,o) for e in expression)
+    return (walkMutate(e, fn, o, position) for e in expression)
 
   if expression is null
-    return fn(expression)
+    return fn(expression, position)
 
   # A substitution for a variable stops at a quantifier binding it.
   if expression.boundVariable? and o?.stopAtBinder? and areIdenticalExpressions(expression.boundVariable, o.stopAtBinder)
     return expression
 
-  if o?.topDown? and o.topDown
-    result = fn(expression)
-  
-  if fn._trace
-    console.log "walkMutate got #{util.expressionToString expression}"
+  for part in PARTS
+    # (`to` is `null` in substitutions like `ψ[α-->null]`.)
+    continue unless expression[part]? or (part is 'to' and expression.type is 'substitution')
+    partPosition = position
+    if part of POSITIONS
+      partPosition = _.assign {}, position, {"#{POSITIONS[part]}":true}
+    expression[part] = walkMutate(expression[part], fn, o, partPosition)
 
-  # Special case: the expression contains a box.
-  if expression.box?
-    fn._inBox = true
-    expression.box = walkMutate expression.box, fn, o
-    fn._inBox = undefined      # Set this to undefined so that fn._inBox? works.
-  
-  # Special case: the expression contains one or more subtitutions.
-  # Note: we use _inSubCount because it's possible for substitutions to be nested.
-  if expression.substitutions?
-    fn._inSubCount ?= 0
-    fn._inSubCount += 1
-    fn._inSub = true
-    # Note `expression.substitutions` is an array of substitutions.
-    expression.substitutions = walkMutate expression.substitutions, fn, o
-    fn._inSubCount -= 1
-    fn._inSub = undefined if fn._inSubCount is 0    # Set this to undefined so that fn._inSub? works.
-  if expression.type is 'substitution'
-    fn._inSubLeft = true
-    expression.from = walkMutate expression.from, fn, o
-    fn._inSubLeft = undefined
-    expression.to = walkMutate expression.to, fn, o
-
-  # The standard parts of an expression.
-  if expression.boundVariable?
-    fn._inBoundVariable = true
-    expression.boundVariable = walkMutate expression.boundVariable, fn, o
-    fn._inBoundVariable = undefined
-  if expression.termlist?
-    expression.termlist = walkMutate expression.termlist, fn, o
-  # Note: boxes contain `.term`s.  
-  if expression.term?
-    expression.term = walkMutate expression.term, fn, o
-  if expression.left?
-    expression.left = walkMutate expression.left, fn, o
-  if expression.right?
-    expression.right = walkMutate expression.right, fn, o
-    
-  if o?.topDown? and o.topDown
-    return result
-  else
-    return fn(expression)
+  return fn(expression, position)
 exports.walkMutate = walkMutate
 
 
-# Walk through `expression` depth-first applying `fn` to mutate it.
-# This will visit termlists, terms, and bound variables.
-# It will also visit substitution lists, individual substitutions 
-# and their components (like `τ` and `α` in `φ[τ-->α]`) and boxes (like `[a]φ`).
-# The return value from `fn` is discarded, except for the final time it is called
-# on the whole expression.
+# Like `walkMutate`, but the return value from `fn` is discarded.
 walk = (expression, fn, o) ->
-  wrappedFn = (e) ->
-    # Because `.walkMutate` sets some properties on its `fn` parameter,
-    # we want the function provided to walk to have these properties too.
-    for own k,v of wrappedFn
-      fn[k] = v
-    
-    fn(e)
+  visit = (e, position) ->
+    fn(e, position)
     return e
-  return walkMutate(expression, wrappedFn, o)
+  return walkMutate(expression, visit, o)
 exports.walk = walk  
 
 
 # The attributes with primitive values come first because comparing them is quick 
 # and usually enough to show that two expressions differ.
-COMPARED_ATTRIBUTES = [ 
-  # attributes with primitive values:
-  'type', 'name', 'letter', 'value'
-  'substitutions', 'from', 'to'       #for substitions
-  'box','term'                        #for boxes
-  'boundVariable'
-  'termlist'
-  'left', 'right'
-]
+ATTRIBUTES = VALUES.concat(PARTS)
 
 # Walk through `firstExp` and `otherExp` comparing them with `comparator`.
 # Stop as soon as `comparator` returns false.
@@ -136,7 +107,7 @@ walkCompare = (firstExp, otherExp, comparator, o={}) ->
       return false unless walkCompare(e, otherExp[idx], comparator)
     return true
   
-  for attr in COMPARED_ATTRIBUTES
+  for attr in ATTRIBUTES
     if attr of firstExp or attr of otherExp
       return false unless attr of firstExp and attr of otherExp
       return false unless walkCompare(firstExp[attr], otherExp[attr], comparator)
@@ -165,14 +136,7 @@ find = (expression, finder) ->
       return decision unless decision is undefined
     return undefined
   
-  for attr in [ 'substitutions', 'from', 'to'       #for substitions
-                'box','term'                        #for boxes
-                'boundVariable'
-                'termlist'
-                'left', 'right'
-                # attributes with primitive values:
-                'type', 'name', 'letter', 'value'   
-              ]
+  for attr in ATTRIBUTES
     if attr of expression
       decision = find(expression[attr], finder)
       return decision unless decision is undefined
@@ -191,16 +155,12 @@ walkMutateFindOne = (expression, mutateFinder, o) ->
   # `expression` and its parts.
   theResult = undefined
   
-  wrappedFn = (e) ->
+  wrappedFn = (e, position) ->
     # Once `mutateFinder` has yielded a result, we do nothing.
     return e unless theResult is undefined
 
-    # Because `.walkMutate` sets some properties on its `fn` parameter,
-    # let `mutateFinder` have these properties too.
-    for own k,v of wrappedFn
-      mutateFinder[k] = v
     # Note: `mutateFinder` can return undefined (that's why `or {}`).
-    {newExpression, aResult } = mutateFinder(e) or {} 
+    {newExpression, aResult } = mutateFinder(e, position) or {}
     theResult = aResult
     return newExpression unless newExpression is undefined
     return e
@@ -256,14 +216,7 @@ cloneExpression = (expression) ->
     return (cloneExpression(x) for x in expression)
   
   _clone = {}
-  for attr in [ 'substitutions', 'from', 'to'       #for substitions
-                'box','term'                        #for boxes
-                'boundVariable'
-                'termlist'
-                'left', 'right'
-                # attributes with primitive values:
-                'type', 'name', 'letter', 'value'   
-              ]
+  for attr in ATTRIBUTES
     if attr of expression
       _clone[attr] = cloneExpression(expression[attr])
 
@@ -556,17 +509,17 @@ listMetaVariableNames = (expression) ->
       left : []
       right : []
 
-  walker = (expression) ->
+  walker = (expression, position) ->
     return expression if not expression?.type?
     return expression if expression.type isnt 'term_metavariable' and expression.type isnt 'expression_variable'
     theName = (expression.letter if expression?.letter?) or expression.name
-    if walker._inSub?
-      if walker._inSubLeft?
+    if position.inSub
+      if position.inSubLeft
         result.inSub.left.push theName
       else
         result.inSub.right.push theName
     else
-      if walker._inBox?
+      if position.inBox
         result.inBox.push theName
       else
         result.inExpression.push theName

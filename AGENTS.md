@@ -19,7 +19,7 @@ A sentence is a tree of plain objects. `ExpressionParts` in `types/index.d.ts` d
 - **Three kinds of variable.** `variable` is a variable of the logic (`x`). `expression_variable` (`φ`) and `term_metavariable` (`α`, `τ`) are metavariables, which occur in patterns.
 - **Methods are added by `fol._decorate`**, to every node. The functions in `util`, `match`, `substitute`, `normal_form` and `op` take and return plain nodes, so decorate a result before calling methods on it. The methods themselves return decorated expressions, except that the values in what `findMatches` returns are plain.
 - **Identity ignores how a sentence was written.** `areIdenticalExpressions` does not compare `symbol` or `location`, and `cloneExpression` drops them.
-- **Adding an attribute to nodes** means updating four lists in `util.coffee`: in `walkMutate`, `COMPARED_ATTRIBUTES`, `find` and `cloneExpression`. If one is missed, the attribute is silently ignored there.
+- **Adding an attribute to nodes** means adding it to `PARTS` or `VALUES` in `util.coffee`. Otherwise it is silently ignored when walking, comparing and cloning.
 
 ### Mutation
 
@@ -27,7 +27,7 @@ The methods on expressions do not modify them, except `delExtraneousProperties` 
 
 Internally, `util.walkMutate` and anything built on it modifies its argument. Clone first, as `match.apply` does. Expressions can share parts: `negate` does not clone, so changing one in place may change another.
 
-`walkMutate` stores where it is as properties of the callback (`fn._inSub`, `fn._inBox`, ...). So do not reuse a callback inside its own walk.
+`walkMutate` tells its callback where it is (in a box, in a substitution, ...) with a second argument, `position`.
 
 ### Matching and substitution
 

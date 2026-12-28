@@ -502,39 +502,39 @@ describe 'util', ->
     describe "gives information about where you are", ->
       it "tells you when you are in a box", ->
         e = fol.parse "[a](F(b))"
-        fn = (e) ->
+        fn = (e, position) ->
           if e?.name? and e.name is 'a'
-            if not fn._inBox?
+            if not position.inBox
               throw new Error "fail"
           if e.name? and e.name is 'b'
-            if fn._inBox?
+            if position.inBox
               throw new Error "fail because false positive"
         util.walk e, fn
           
       it "tells you when you are in a bound variable", ->
         e = fol.parse "A(y) and a=y and all x F(y) and exists x F(y)"
-        fn = (e) ->
+        fn = (e, position) ->
           if e?.name? and e.name is 'x'
-            if not fn._inBoundVariable?
+            if not position.inBoundVariable
               throw new Error "fail"
           if e.name? and e.name is 'y'
-            if fn._inBoundVariable?
+            if position.inBoundVariable
               throw new Error "fail because false positive"
         util.walk e, fn
 
       it "tells you when you are in a substitution", ->
         e = fol.parse "(A and a=b)[C-->C and C,c-->c]"
-        fn = (e) ->
+        fn = (e, position) ->
           if (e?.name? and e.name is 'c') or (e?.letter? and e.letter is 'C')
-            if not fn._inSub?
+            if not position.inSub
               throw new Error "fail"
           if (e.name? and e.name is 'a') or (e.letter? and e.letter is 'A')
-            if fn._inSub?
+            if position.inSub
               throw new Error "fail because false positive"
         util.walk e, fn
       it "doesn't choke when 'null' features in substitutions (as in `ψ[α-->null]`)", ->
         e = fol.parse 'ψ[α-->null]'
-        fn = (e) ->
+        fn = (e, position) ->
           return util.expressionToString(e)
         util.walk e, fn
       
@@ -542,9 +542,9 @@ describe 'util', ->
         e = fol.parse "(A1[B-->C[D-->A],A-->B] and B1[B-->C,A-->B])[A-->B,B-->C]"
         _inSubLetters = []
         _outSubLetters = []
-        walker = (e) ->
+        walker = (e, position) ->
           if e?.letter?
-            if walker._inSub
+            if position.inSub
               _inSubLetters.push(e.letter)
             else 
               _outSubLetters.push(e.letter)

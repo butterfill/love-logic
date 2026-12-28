@@ -50,7 +50,7 @@ _decorate = (expression) ->
     return if _.isArray(e) or _.isString(e) or _.isBoolean(e) or _.isNumber(e)
     
     e.walk = (fn) ->
-      util.walk e, fn
+      util.walk e, (part) -> fn(part)
       return e
     e.delExtraneousProperties = () ->
       # Note: this will remove all `_decoration`s and break the chain.
