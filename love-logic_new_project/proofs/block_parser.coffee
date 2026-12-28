@@ -102,7 +102,6 @@ parse = (lines) ->
   if lines.length is 0
     return new Block("")
 
-  clean lines
   
   lines = extractIndentationAndContentFrom lines
   
@@ -188,12 +187,6 @@ parse = (lines) ->
   
   return block
 exports.parse = parse      
-
-
-clean = (lines) ->
-  # TODO replace \n\r etc
-  # TODO replace ' ' with | if there are no | at the start of a line
-  # TODO remove spaces at the start of a line.
 
 
 extractIndentationAndContentFrom = (lines) ->

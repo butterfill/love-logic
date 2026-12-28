@@ -75,7 +75,6 @@ makeTickCheckers = (rulesObject, tickCheckers) ->
       # This is for rules like `not and decomposition`
       sentence = sentence.left
       return dummyTrueTickChecker unless sentence?
-      # console.log "tickChecker level 2: #{sentence.type}"
       theTickChecker = theTickChecker[sentence.type] 
       return dummyTrueTickChecker unless theTickChecker?
       return theTickChecker
@@ -304,9 +303,6 @@ exports.previousLineMatches = (pattern) ->
   return check:(line, priorMatches, rule)->
     previousLine = getPreviousLineWithSentence(line)
     return false unless previousLine?
-    # console.log previousLine.sentence.toString()
-    # console.log pattern.toString()
-    # console.log "#{_matchesToString(priorMatches)}"
     return doesLineMatchPattern(previousLine, pattern, priorMatches)
   
 
@@ -372,13 +368,6 @@ exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) 
   
 
 
-# For testing only:
-_matchesToString = (priorMatches) ->
-  res = ""
-  for key of priorMatches
-    res += "#{key} : #{fol._decorate(priorMatches[key]).toString()} ; "
-  return res
-
 # for trees
 branch = (sentence) ->
   return matches(sentence).and.branches()
@@ -400,16 +389,9 @@ matches = (sentence) ->
       currentMatches = priorMatches
       for f in checkFunctions
         test = f(line, currentMatches, explain)
-        # if test is false
-        #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
-        # else
-        #   console.log "    matched #{pattern} to #{line.sentence}, #{_matchesToString(test)}"
         return false if test is false
         currentMatches = test
       return currentMatches
-    
-    # TODO : couldn’t make this work!
-    # additionalRequirementsMsg : []
     
     toString : (o) ->
       s = pattern.toString(o)
@@ -437,7 +419,6 @@ matches = (sentence) ->
           return priorMatches
         theNameTxt = nameThatMustBeNewClone.name
         # msgs.push "#{name} (i.e. #{theNameTxt} in this case) must be a new name"
-        # console.log "checking #{theNameTxt} is new from line #{line.number}"
         return false if doesALineAboveContainThisName(theNameTxt, line)
         return priorMatches
       checkFunctions.push newNameCheck
@@ -537,7 +518,6 @@ exports.replace = (sentence, sub) ->
     metaVariableNames = pattern.listMetaVariableNames()
     for varName in metaVariableNames.inExpression
       if not (varName of priorMatches)
-        # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
         return false
     
     patternClone = pattern.clone().applyMatches(priorMatches)
@@ -557,10 +537,6 @@ exports.replace = (sentence, sub) ->
       currentMatches = priorMatches
       for f in checkFunctions
         test = f(line, currentMatches, explain)
-        # if test is false
-        #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
-        # else
-        #   console.log "    matched #{pattern} to #{line.sentence}, #{_matchesToString(test)}"
         return false if test is false
         currentMatches = test
       return currentMatches
@@ -591,10 +567,8 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
   
   # check that we can do the substitutions
   metaVariableNames = pattern.listMetaVariableNames()
-  # console.log "metaVariableNames.inSub.left = #{metaVariableNames.inSub.left} for pattern #{pattern}."
   for varName in metaVariableNames.inSub.left
     if not (varName of priorMatches)
-      # console.log "    fail check because #{varName} not of priorMatches, #{_matchesToString(priorMatches)}"
       return false
   
   patternClone = pattern.clone().applyMatches(priorMatches)
@@ -612,7 +586,6 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
     aSentence = aSentence.clone()
     delete aSentence.box
 
-  # console.log "#{reqClone.toString({replaceSymbols:true})}"
   # Quantifier rules instantiate every free occurrence with the same name.
   # Matching the fully substituted pattern also avoids trying every subset
   # of occurrences. Identity elimination still permits selective replacement.
@@ -641,11 +614,6 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
   else
     newMatches = aSentence.findMatches patternClone, priorMatches
   
-  # console.log "_checkOneLine sentence = #{aLine.sentence.toString()}"
-  # console.log "_checkOneLine aReq = #{aReq.toString()}"
-  # console.log "_checkOneLine reqClone = #{reqClone.toString()}"
-  # console.log "_checkOneLine priorMatches = #{util.matchesToString priorMatches}"
-  # console.log "_checkOneLine newMatches = #{util.matchesToString newMatches}"
   
   return false if (newMatches is false)
   
@@ -664,7 +632,6 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
     theName = aBox.term.name
     # nameInBoxIsAlreadyUsedInProof = @_isALineContainingTheName(theName, aLine)
     test = doesALineAboveContainThisName(theName, line)
-    # console.log "    checked #{theName} does not appear above line #{line.number}: #{test}"
     if test isnt false
       # TODO : not working because `line` is the box rather than line where it’s used.
       # explain("'#{theName}' must be a new name (although it may appear within a closed subproof)")
@@ -690,7 +657,6 @@ doesALineAboveContainThisName = (theName, aLine) ->
     # Note: we don't care if the name occurs in closed subproofs
     # as long as it doesn't occur in any line above this one.
     return false if lineOrBlock.type isnt 'line'
-    # console.log "#{lineOrBlock.number} : #{lineOrBlock.sentence} contains #{theName}? #{(theName in lineOrBlock.sentence.getNames())}"
     return false unless lineOrBlock?.sentence?
     return true if doesSentenceContainName(theName, lineOrBlock.sentence)
     return false
@@ -704,7 +670,6 @@ doesAPremiseHereOrAboveContainThisName = (theName, aLine) ->
     # Note: we don't care if the name occurs in closed subproofs
     # as long as it doesn't occur in any line above this one:
     return false if lineOrBlock.type isnt 'line'
-    # console.log "#{lineOrBlock.number} : #{lineOrBlock.sentence} contains #{theName}? #{(theName in lineOrBlock.sentence.getNames())}"
     # We only care about premises:
     return false unless lineOrBlock.sentence? and lineOrBlock.isPremise()
     return true if doesSentenceContainName(theName, lineOrBlock.sentence)
@@ -789,43 +754,9 @@ subproof = (premisePattern, conclusionPattern) ->
       return res
   }
 exports.subproof = subproof
-#
-#
-# # Attempt to find matches for each of `listOfPatterns (e.g. `['φ', 'not φ']`)
-# # in `listOfLines`.  Return new matches if success; otherwise return false.
-# # TODO: permuting order of lines is a bit suboptimal!
-# # TODO: don’t need to permuate order of patterns if we optimise order by
-# # considering whether one pattern matches another (e.g. 'φ' matches 'not φ' but
-# # not conversely).
-# linesContainPatterns = (listOfLines, listOfPatterns, priorMatches) ->
-#   patternsPerms = _permutations(listOfPatterns)
-#   linesPerms = _permutations(listOfLines)
-#   for thePatterns in patternsPerms
-#     for someLines in linesPerms
-#       test = _allPatternsAreMatched(someLines, thePatterns, priorMatches)
-#       return test if test isnt false
-#   return false
-# # Are all thePatterns matched in theLines?
-# _allPatternsAreMatched = (listOfLines, thePatterns, priorMatches) ->
-#   newMatches = priorMatches
-#   for pattern in thePatterns
-#     test = _doesPatternMatchAnyLines(listOfLines, pattern, newMatches)
-#     return false if test is false
-#     newMatches = test
-#   return newMatches
-# # Do any of `theLines` match `pattern`?
-# _doesPatternMatchAnyLines = (listOfLines, pattern, priorMatches) ->
-#   for line in listOfLines
-#     sentence = line.sentence
-#     test = sentence.findMatches(pattern, priorMatches)
-#     # console.log "tested req #{pattern.toString()} against #{line.sentence}, res is #{test}, newMatches contains entries for #{(x.toString() for x in _.keys(test)).join(', ')} with newMatches.ψ = #{fol._decorate(test.ψ).toString() if test.ψ}"
-#     return test unless test is false
-#   # We didn’t find any lines that match pattern:
-#   # console.log "didn’t find #{pattern} with #{_matchesToString(priorMatches)}"
-#   return false
-# # For testing only :
-# exports.linesContainPatterns = linesContainPatterns
 
+# Attempt to find matches for each of `thePatterns` (e.g. `['φ', 'not φ']`)
+# in `listOfLines`.  Return new matches if success; otherwise return false.
 linesContainPatterns = (listOfLines, thePatterns, priorMatches) ->
   return priorMatches if thePatterns.length is 0
   thePatterns = _.clone(thePatterns)
@@ -876,7 +807,6 @@ matchRequirements = (line, theReqs, explain) ->
   # TODO: find a way around this!  (Maybe need more elegant method to keep
   # track of what has been cited.)
   citedBlocks= line.getCitedBlocks()
-  # console.log "Start checking #{ruleName} at line #{line.number} ..."
   
   # We may have to consider any permutation of the order of the lines and blocks
   # (as well as permutations of the order of the rules later):
@@ -963,7 +893,6 @@ describeCitationProblem = (line, theReqs) ->
   return "you must cite #{needed} when using the rule #{line.getRuleName()} (you cited #{cited})."
 
 areAllRequirementsMet = (thingsToCheck, explain) ->
-  # console.log "  Start checking all requirements from scratch ..."
   matchedLinesAndBlocks = []
   currentMatches = {}
   for checkThis in thingsToCheck
@@ -989,7 +918,6 @@ doAnyCandidatesMeetThisReq = (req, candidates, priorMatches, explain) ->
         newMatches : test
         matchedLineOrBlock : lineOrBlock
       }
-  # console.log "  failed to satisfy #{req}"
   return false
         
 
@@ -1144,11 +1072,6 @@ openBranch = (theRules) ->
       
   }
 exports.openBranch = openBranch
-
-_notImplementedYet = (line) ->
-  throw new Error "the rule `#{line.justification.rule.connective}` (or some part of it) is not implemented yet!"
-exports._notImplementedYet = _notImplementedYet
-
 
 parseAndDecorateIfNecessary = (sentence) ->
   if _.isString sentence

@@ -72,7 +72,6 @@ findWithoutApplyingSubs = (expression, pattern, _matches={}) ->
         return util.areIdenticalExpressions(targetValue, _matches[targetVar])
       else
         _matches = _.clone _matches
-        # console.log "matched #{targetVar} : #{util.expressionToString targetValue}"
         if pattern.type is 'term_metavariable_hat'
           # a `term_metavariable_hat` can only match a `name_hat`
           return false unless targetValue.type is 'name_hat'
@@ -172,7 +171,6 @@ _applyOneSubstitution = (expression) ->
       if newExpression.box?
         newTo.box = newExpression.box
       newExpression = newTo
-      # console.log "\treplaced #{util.expressionToString theSub.from}->#{util.expressionToString theSub.to}; got #{util.expressionToString newExpression}"
 
     return {newExpression, aResult:theSub}
   
@@ -242,7 +240,6 @@ _pullSub = (e) ->
   if not e.substitutions?
     return undefined
   
-  # console.log "\t_pullSub got #{util.expressionToString e}"
     
   theSub = e.substitutions.shift()
 
@@ -291,13 +288,6 @@ _addSubToEveryX = (expression, theSub, expressionTypes) ->
 
   eClone = util.cloneExpression expression
   return util.walkMutate(eClone, walker, stopAtBinder:theSub.from)
-
-# This assumes that `_moveAllSubsInwards` has been done
-# (otherwise it's harder to know exactly which subs will make a difference.)
-_removeInefficaciousSubs = (e) ->
-  return e if not e?.substitutions?
-  
-
 
 # ----
 # END of doAfterApplyingSubstitutions 

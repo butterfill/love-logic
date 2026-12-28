@@ -296,14 +296,7 @@ _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   return false unless _.isObject(first) and _.isObject(second)
   
   testParts = (first, second) ->
-    for attr in [ # attributes with primitive values first for quick rejection:
-                  'type', 'name', 'letter', 'value'
-                  'substitutions', 'from', 'to'       #for substitions
-                  'box','term'                        #for boxes
-                  'boundVariable'
-                  'termlist'
-                  'left', 'right'
-                ]
+    for attr in util.ATTRIBUTES
       if first[attr]? or second[attr]?
         return false unless first[attr]? and second[attr]?
         return false unless _isOneASubstitutionInstanceOfTheOther(first[attr], second[attr], sub)
@@ -319,17 +312,3 @@ _isOneASubstitutionInstanceOfTheOther = (first, second, sub) ->
   return false 
   
 exports.isOneASubstitutionInstanceOfTheOther = isOneASubstitutionInstanceOfTheOther
-
-isThereAWayOfApplyingTheSubstitutionToMakeTheFunctionReturnTrue = (sentence, sub, test) ->
-  
-  
-    
-  
-  sentenceClone = util.cloneExpression sentence
-  sentenceWithSub = doSub sentenceClone, sub
-  return true if test(sentenceWithSub)
-  
-  
-exports.isThereAWayOfApplyingTheSubstitutionToMakeTheFunctionReturnTrue =  isThereAWayOfApplyingTheSubstitutionToMakeTheFunctionReturnTrue
-
-

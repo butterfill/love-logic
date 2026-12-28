@@ -102,13 +102,10 @@ to = (proof) ->
       return false
     test1 = proof.verify(theRules)
     return false if test1 is false
-    # console.log "verify done"
     
     return false if anythingOtherThanABranchOccursAfterABranch(proof)
-    # console.log "anythingOtherThanABranchOccursAfterABranch done"
     
     test2 = checkBranchingRules(proof)
-    # console.log "checkBranchingRules done, with result: #{test2}"
     return false if test2 is false
     
     test3 = checkTicksAreCorrect(proof)
@@ -182,7 +179,6 @@ checkBranchingRules = (theProof) ->
   rulesUsed = []
   for b in branches
     line = b.getFirstLine()
-    # console.log "at line #{line?.number}."
     # (Do not call this `rule`: that would overwrite the module `rule`.)
     ruleUsed = line?.rulesChecked?[0]?.rule
     return notABranchingRule(line) unless ruleUsed?.isBranchingRule
@@ -210,7 +206,6 @@ checkBranchingRules = (theProof) ->
               rulesUsed.push(r)
         unless itIsOkToUseTheSameRuleTwiceHere
           line.status.addMessage("you cannot use the same rule twice in branching")
-          # console.log "you cannot use the same rule twice in branching"
           line.status.verified = false
           return false
     if ruleUsed.ruleSet isnt ruleSet
@@ -232,22 +227,6 @@ checkBranchingRules = (theProof) ->
         return false
   return true
 
-# For tree proofs.  A line containing, e.g., ‘A or B’ or ‘a=b’ needs
-# to be ticked; but one containing ‘not A’ does not need 
-# to be ticked.
-lineNeedsToBeTicked = (line) ->
-  sentence = line.sentence
-  return false unless sentence?
-  # a=b needs ticking:
-  return true if sentence.type is 'identity'
-  # If sentence.left? is false, we have a predicate or sentence letter
-  return false unless sentence.left?
-  if sentence.type is 'not'
-    return false unless sentence.left.left?
-  return true
-# for testing only:
-exports.lineNeedsToBeTicked = lineNeedsToBeTicked
-
 # For tree proofs.  A line can be ticked if 
 # all rules that can be applied to it have been
 # applied.
@@ -257,7 +236,6 @@ canLineBeTicked = (line) ->
   theRules = line.getDialect().getTreeRules()
   sentence = line.sentence
   return false unless sentence?
-  # console.log "tickChecker: #{sentence.type}"
   tickChecker = theRules.getTickChecker(sentence)
   return tickChecker.checkIsDecomposedInEveryNonClosedBranch(line)
 # for testing only:
@@ -304,7 +282,6 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
     theLine.status.addMessage("(This is a #{theLine.type.replace(/_/g,' ')})")
     return true
   
-  # console.log "verifyLine #{theLine.number}"
   
   # We can't go on if there are errors, nor if justification is missing.
   if theLine.sentenceErrors? or 

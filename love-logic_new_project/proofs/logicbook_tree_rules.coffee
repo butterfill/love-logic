@@ -1,6 +1,5 @@
 dialectManager = require('../dialect_manager/dialectManager')
 
-_ = require('lodash')
 
 rule = require './rule'
 rule.setParser( dialectManager.getParser('awFOL') )
