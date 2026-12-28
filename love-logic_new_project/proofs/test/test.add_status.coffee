@@ -89,20 +89,6 @@ describe "add_status", ->
       expect(aLine1.status.messages.length).to.equal(1)
       expect(aLine2.status.messages.length).to.equal(0)
       
-    it ".popMessage allows you to remove the last message added to a line", ->
-      theProof = _parse '''
-        C
-        B
-        ---
-        A and B   // or intro: 1,2
-      '''
-      aLine = theProof.getLine(1)
-      aLine.status.addMessage('aarrgh')
-      expect(aLine.status.messages.length).to.equal(1)
-      aLine.status.popMessage()
-      expect(aLine.status.messages.length).to.equal(0)
-      expect(aLine.getErrorMessage().search('aarrgh')).to.equal(-1)
-      
     it ".addAlthoughMessage allows you to add an although message to a line", ->
       aLine = _parse('A').getLine(1)
       aLine.status.addMessage('first')
@@ -117,7 +103,7 @@ describe "add_status", ->
       aLine.status.addAlthoughMessage('y')
       expect(aLine.status.messages).to.deep.equal(['although x, and although y'])
       # Start again once the message has gone:
-      aLine.status.popMessage()
+      aLine.status.clearMessages()
       aLine.status.addAlthoughMessage('z')
       expect(aLine.status.messages).to.deep.equal(['although z'])
     it ".getMessage does not change the messages", ->

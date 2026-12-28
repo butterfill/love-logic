@@ -19,7 +19,7 @@ A sentence is a tree of plain objects. `ExpressionParts` in `types/index.d.ts` d
 - **Three kinds of variable.** `variable` is a variable of the logic (`x`). `expression_variable` (`φ`) and `term_metavariable` (`α`, `τ`) are metavariables, which occur in patterns.
 - **Methods are added by `fol._decorate`**, to every node. The functions in `util`, `match`, `substitute`, `normal_form` and `op` take and return plain nodes, so decorate a result before calling methods on it. The methods themselves return decorated expressions, except that the values in what `findMatches` returns are plain.
 - **Identity ignores how a sentence was written.** `areIdenticalExpressions` does not compare `symbol` or `location`, and `cloneExpression` drops them.
-- **Adding an attribute to nodes** means updating four lists in `util.coffee`: in `walkMutate`, `COMPARED_ATTRIBUTES`, `find` and `cloneExpression`. If one is missed, the attribute is silently ignored there.
+- **Adding an attribute to nodes** means adding it to `PARTS` or `VALUES` in `util.coffee`. Otherwise it is silently ignored when walking, comparing and cloning.
 
 ### Mutation
 
@@ -27,7 +27,7 @@ The methods on expressions do not modify them, except `delExtraneousProperties` 
 
 Internally, `util.walkMutate` and anything built on it modifies its argument. Clone first, as `match.apply` does. Expressions can share parts: `negate` does not clone, so changing one in place may change another.
 
-`walkMutate` stores where it is as properties of the callback (`fn._inSub`, `fn._inBox`, ...). So do not reuse a callback inside its own walk.
+`walkMutate` tells its callback where it is (in a box, in a substitution, ...) with a second argument, `position`.
 
 ### Matching and substitution
 
@@ -56,9 +56,9 @@ If the layout or numbering is wrong, `proof.parse` returns a message instead of 
 1. the sentence and justification were parsed;
 2. the rule set's `generalRequirements`, such as no free variables;
 3. each cited line or subproof exists and can be cited from here;
-4. at least one form of the rule named accepts the line (`rule.check`).
+4. at least one form of the rule named accepts the line (`rule.match`).
 
-`rule.check` relies on the earlier steps. It does not look at which rule was named, nor whether lines can be cited. When it succeeds, it adds the rule and matches to `line.rulesChecked`, which the rules for trees use.
+`rule.match` relies on the earlier steps. It does not look at which rule was named, nor whether lines can be cited. It returns the matches, and any messages for the user, without changing the line: keep it that way. (`rule.check` calls `rule.match` and records the results.) When a rule is used successfully, it is added with the matches to `line.rulesChecked`, which the rules for trees use.
 
 Tree proofs need more than checking every line: use `verify` from `proofs/tree_proof.coffee`.
 
@@ -68,9 +68,11 @@ Rules are declared in `proofs/*_rules.coffee`, one file per textbook. Write the 
 
 `rule.from(A).and(B).to(C)` requires each of A and B to be met by a different citation, in any order. (One line can meet both if it is cited twice.) What one requirement matches constrains the others, so a metavariable stands for the same thing throughout. A rule can have alternative forms, given as a list or as `left` and `right`.
 
-## The current dialect is global
+## Dialects
 
-`dialect_manager` holds it, and it is consulted when parsing, when converting to a string and when verifying, not just when parsing. So changing dialect changes how existing proofs are checked and displayed. Tests which set it must restore it.
+A sentence, proof or tree proof can be given a dialect when it is parsed (`{dialect: 'teller'}`). That dialect is then used for everything done with it, including anything derived from it (`clone`, `negate`, ...). Without one, the current dialect is consulted each time: when parsing, when writing and when verifying. So changing the current dialect changes how such proofs are checked and displayed.
+
+The current dialect is global. In code which works with a sentence or proof, do not use it directly: use `line.getDialect()` or `block.getDialect()`, and pass `dialect` on to `fol._decorate`. Tests which set the current dialect must restore it.
 
 ## CoffeeScript
 

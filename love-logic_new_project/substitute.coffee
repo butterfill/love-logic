@@ -223,11 +223,11 @@ exports.doSubRecursive = doSubRecursive
 replace =  (expression, whatToReplace, o={}) ->
   toFind = whatToReplace.from
   toReplace = whatToReplace.to
-  walker = (e) ->
+  walker = (e, position) ->
     return e if e is null or _.isArray(e)
 
     # Do not replace expressions or names in substitutions.
-    return e if walker._inSub
+    return e if position.inSub
 
     if util.areIdenticalExpressions(e, toFind)
       if toReplace is null

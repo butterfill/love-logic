@@ -32,20 +32,27 @@ dialectManager = require '../dialect_manager/dialectManager'
 
 # Add methods to `treeProof` and all the nodes below it.
 # `treeProof` can be a bare tree proof.  It is modified in place, and returned.
-decorateTreeProof = (treeProof, _parent) ->
-  treeProof.children ?= []
-  if _parent?
-    treeProof.parent = _parent
-  _.assign treeProof, treeProofMethods
-  decorateTreeProof(c, treeProof) for c in treeProof.children
-  setIdsAndDepths(treeProof) unless _parent?
+# Use `o.dialect` to specify a dialect.  Without it, the current dialect is always used.
+decorateTreeProof = (treeProof, o) ->
+  dialect = dialectManager.getDialect(o.dialect) if o?.dialect?
+  decorateNodes(treeProof, undefined, dialect)
+  setIdsAndDepths(treeProof)
   return treeProof
 exports.decorateTreeProof = decorateTreeProof
 
+decorateNodes = (node, parent, dialect) ->
+  node.children ?= []
+  node.parent = parent if parent?
+  # (Each node has this because it may be removed from the tree.)
+  node.dialect = dialect if dialect?
+  _.assign node, treeProofMethods
+  decorateNodes(c, node, dialect) for c in node.children
+  return node
 
-# Create a tree proof with just one node.
-makeTreeProof = (rootProofText) ->
-  return decorateTreeProof {proofText:rootProofText.trim(), children:[]}
+
+# Create a tree proof with just one node.  (On `o`, see `decorateTreeProof`.)
+makeTreeProof = (rootProofText, o) ->
+  return decorateTreeProof {proofText:rootProofText.trim(), children:[]}, o
 exports.makeTreeProof = makeTreeProof
 
 
@@ -62,7 +69,7 @@ treeProofMethods =
 
   # Add a branch below this node.  Returns the new node.
   addChild : (childProofText) ->
-    child = decorateTreeProof {proofText:childProofText.trim(), children:[]}, @
+    child = decorateNodes {proofText:childProofText.trim(), children:[]}, @, @dialect
     @children.push(child)
     setIdsAndDepths(child, "#{@id}.c#{@children.length - 1}", @depth + 1)
     return child
@@ -152,21 +159,21 @@ treeProofMethods =
 
   # Like `proof.parse`, this returns a string explaining the error if parsing fails.
   toProofObject : () ->
-    return proof.parse(@toSequent(), {treeProof:true})
+    return proof.parse(@toSequent(), {treeProof:true, @dialect})
 
   verify : () ->
     # Without tree rules the underlying verifier falls back to natural deduction.
-    unless dialectManager.getTreeRules()?
+    unless dialectManager.getDialect(@dialect).getTreeRules()?
       return {isCorrect:false, errorMessages:"Tree proofs require a dialect with tree rules (logicbook or lpl)."}
     theProof = @toProofObject()
     return {isCorrect:false, errorMessages:theProof} if _.isString(theProof)
     isCorrect = theProof.verifyTree()
     return {isCorrect, errorMessages:theProof.listErrorMessages()}
 
-  # Returns a new tree proof written with the symbols of the current dialect, or
+  # Returns a new tree proof written with the symbols of its dialect, or
   # a string explaining why the proof could not be parsed.
   convertToSymbols : () ->
-    return fromSequent(@toSequent())
+    return fromSequent(@toSequent(), {@dialect})
 
   areAllBranchesClosed : () ->
     theProof = @toProofObject()
@@ -190,7 +197,7 @@ treeProofMethods =
 
 # Convert a proof (parsed with the option `treeProof:true`) to a tree proof.
 convertProofToTreeProof = (theProof) ->
-  return decorateTreeProof convertProofToNodes(theProof)
+  return decorateTreeProof convertProofToNodes(theProof), {dialect:theProof.getRoot().dialect}
 exports.convertProofToTreeProof = convertProofToTreeProof
 
 convertProofToNodes = (theProof) ->
@@ -204,8 +211,9 @@ convertProofToNodes = (theProof) ->
 
 # Create a tree proof from text written with branches as subproofs (see `.toSequent`).
 # Like `proof.parse`, this returns a string explaining the error if parsing fails.
-fromSequent = (sequentText) ->
-  theProof = proof.parse(sequentText, {treeProof:true})
+# (On `o`, see `decorateTreeProof`.)
+fromSequent = (sequentText, o) ->
+  theProof = proof.parse(sequentText, {treeProof:true, dialect:o?.dialect})
   return theProof if _.isString(theProof)
   # Detaching the branches would silently move later lines above them.
   if anythingOtherThanABranchOccursAfterABranch(theProof)

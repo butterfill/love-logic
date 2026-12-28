@@ -59,7 +59,7 @@ exports.find = find
 findWithoutApplyingSubs = (expression, pattern, _matches={}) ->
   
   # Note: returning anything other than undefined immediately ends the 
-  # topDown walk performed by `util.walkCompare` (to which `comparator` is sent)
+  # walk performed by `util.walkCompare` (to which `comparator` is sent)
   comparator = (expression, pattern) ->
     return undefined unless pattern?.type?
     
@@ -281,9 +281,9 @@ _addSubToEverySentence = (expression, theSub) ->
 exports._addSubToEverySentence = _addSubToEverySentence
 
 _addSubToEveryX = (expression, theSub, expressionTypes) ->
-  walker = (e) ->
+  walker = (e, position) ->
     return e unless e?.type in expressionTypes
-    return e if walker._inSub
+    return e if position.inSub
     unless util.expressionHasSub(e, theSub)
       e.substitutions ?= []
       e.substitutions.push util.cloneExpression(theSub)

@@ -88,6 +88,7 @@
 _ = require 'lodash'
 
 util = require '../util'
+dialectManager = require '../dialect_manager/dialectManager'
 
   
 
@@ -357,6 +358,14 @@ class Block
     else
       @_depth = @parent._depth+1
 
+  # The whole proof this block belongs to.
+  getRoot : () ->
+    return @parent.getRoot() if @parent?
+    return @
+  # A proof has a `.dialect` only if one was specified when parsing it.  Otherwise
+  # it is always in the current dialect.
+  getDialect : () -> dialectManager.getDialect(@getRoot().dialect)
+
   # Note: this is mislabelled as it returns whatever is first, which may be a blank
   # line or a block.
   getFirstLine : ->
@@ -388,6 +397,7 @@ class Block
     if prevLine?
       prevLine.next = lineObject
     lineObject.lineNumberInSource = lineObject.idx
+    lineObject.getDialect = () -> @parent.getDialect()
 
     # Work up the proof, starting at the line or subproof before the current line,
     # checking every line, block, divider and blank_line visible from here until

@@ -4,7 +4,7 @@
 // so it fails if a declaration does not describe what a function really returns.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fol, proof, setDialect, symbols } from '@butterfill/awfol';
+import { fol, proof, setDialect, symbols, tree } from '@butterfill/awfol';
 import * as browser from '@butterfill/awfol/browser';
 import * as proofs from '@butterfill/awfol/proofs';
 
@@ -20,6 +20,38 @@ test('all entry points share the current dialect', () => {
   setDialect('forallx');
   assert.equal(verify(), true);
   assert.equal(browser.getCurrentDialectNameAndVersion().name, 'forallx');
+});
+
+test('a dialect given explicitly is used whatever the current dialect is', () => {
+  const inForallx = proof.parse('1. not not Fa\n2. Fb // DN 1', { dialect: 'forallx' });
+  const inTeller = fol.parseUsingSystemParser('all x (F(x) and A)', { dialect: 'teller' });
+  const inLogicbook = tree.makeTreeProof('A or B   SM\n~A   SM\n~B   SM', { dialect: 'logicbook' });
+  inLogicbook.addChild('A   ∨D 1\nX').addSib('B   ∨D 1\nX');
+  assert(typeof inForallx !== 'string');
+  const results = fol.getAllDialectNamesAndDescriptions().map(({ name }) => {
+    setDialect(name);
+    inForallx.verify();
+    const copy = inForallx.clone();
+    const converted = inLogicbook.convertToSymbols();
+    assert(typeof copy !== 'string' && typeof converted !== 'string');
+    const removedBranch = converted.children[0];
+    removedBranch.remove();
+    return [
+      inForallx.listErrorMessages(),
+      copy.toString(),
+      copy.verify(),
+      inTeller.negate().toString(),
+      inTeller.clone().toString({ replaceSymbols: false }),
+      inLogicbook.verify(),
+      converted.toSequent(),
+      removedBranch.verify()
+    ];
+  });
+  assert.match(inForallx.listErrorMessages(), /double-negation/);
+  assert.equal(inTeller.toString(), '(∀x)(Fx & A)');
+  assert.equal(inLogicbook.verify().isCorrect, true);
+  for (const result of results) assert.deepEqual(result, results[0]);
+  assert.throws(() => proof.parse('A', { dialect: 'nonesuch' }), /unknown dialect/);
 });
 
 test('describing and evaluating a sentence', () => {

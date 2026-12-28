@@ -15,7 +15,6 @@
 _ = require 'lodash'
 
 jp = require './justification_parser'
-dialectManager = require('../dialect_manager/dialectManager')
 
 # We are going to apply the same `cleanNumber` function to line number references
 # that is used in parsing the line numbers at the start of lines of the proof.
@@ -180,7 +179,7 @@ exports._isPremise = _isPremise
 
 getRuleName = ->
   return "" unless @justification?.rule?
-  symbols = dialectManager.getSymbols()
+  symbols = @getDialect().getSymbols()
   connective = symbols[@justification.rule.connective] or @justification.rule.connective
   spaceAfterConnective = (' ' if connective?.length isnt 1) or '' 
   # `intronation` is 'elim' or 'intro'

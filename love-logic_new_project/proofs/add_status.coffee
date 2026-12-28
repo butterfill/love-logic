@@ -65,7 +65,7 @@ class LineStatus
     @sentenceParsed = @line.sentence?
     @justificationParsed = @line.justification?
     if @line.sentenceErrors?
-      languageNames = util.getLanguageNames()
+      languageNames = util.getLanguageNames(@line.getDialect())
       @addMessage "the sentence you wrote (‘#{@line.sentenceText.trim()}’) is not a sentence or well-formed formula of #{languageNames.join(' or ')}."
     if @line.justificationErrors?
       # console.log @line.justificationErrors
@@ -80,9 +80,6 @@ class LineStatus
     # console.log "adding #{text}"
     # console.log @line
     @messages.push text
-  addMessageIfNoneAlready : (text) -> 
-    if @messages.length is 0
-      @messages.push text
   clearMessages : () ->
     @messages = []
     @_althoughIdx = undefined
@@ -90,12 +87,6 @@ class LineStatus
   resetMessages : () ->
     @clearMessages()
     @messages = _.clone @_parsingMessages
-  popMessage : () ->
-    if @messages.length > 0
-      msg = @messages.pop()
-      @_althoughIdx = undefined if @_althoughIdx is @messages.length
-      return msg
-    return ''
   # An 'although' message is one that describes something correct about the
   # use of the rule. (e.g. 'although your conclusion has the right form ...')
   # Further 'although' messages are joined to the first one.

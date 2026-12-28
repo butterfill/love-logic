@@ -41,7 +41,6 @@ require './teller_rules'
 require './forallx_rules'
 require './logicbook_rules'
 require './logicbook_tree_rules'
-dialectManager = require('../dialect_manager/dialectManager')
 
 # This is only used for testing (so that `verifyLine` can take text).
 _parseProof = (proofText) ->
@@ -66,7 +65,7 @@ to = (proof) ->
       if item.type is 'block' 
         aBlock = item
         aBlock.verify = (theRules) ->
-          theRules ?= dialectManager.getCurrentRules()
+          theRules ?= aBlock.getDialect().getRules()
           
           allLinesOk = true
           verifyABlockWalker = 
@@ -81,10 +80,10 @@ to = (proof) ->
         # item is a line, blank_line, divider or comment.
         aLine = item
         aLine.verify = (theRules) ->
-          theRules ?= dialectManager.getCurrentRules()
+          theRules ?= aLine.getDialect().getRules()
           return verifyLine(aLine, proof, theRules)
         aLine.verifyTree = (theRules) ->
-          theRules ?= dialectManager.getTreeRules()
+          theRules ?= aLine.getDialect().getTreeRules()
           return rejectForLackOfTreeRules(aLine) unless theRules?
           return verifyLine(aLine, proof, theRules)
         aLine.canLineBeTicked = () ->
@@ -94,7 +93,7 @@ to = (proof) ->
   proof.walk walker
   
   proof.verifyTree = (theRules) ->
-    theRules ?= dialectManager.getTreeRules()
+    theRules ?= proof.getDialect().getTreeRules()
     unless theRules?
       proof.walk
         visit : (item) ->
@@ -255,7 +254,7 @@ exports.lineNeedsToBeTicked = lineNeedsToBeTicked
 # Defaults to true if there is no `tickChecker` for the 
 # connective (e.g. with identity).
 canLineBeTicked = (line) ->
-  theRules = dialectManager.getTreeRules()
+  theRules = line.getDialect().getTreeRules()
   sentence = line.sentence
   return false unless sentence?
   # console.log "tickChecker: #{sentence.type}"
@@ -273,9 +272,6 @@ exports.canLineBeTicked = canLineBeTicked
 # not the name of the line) or a line object.
 # `proofText` may be a parsed proof (or a string, for testing).
 verifyLine = (lineOrLineNumber, proofText, theRules) ->
-  theRules ?= dialectManager.getCurrentRules()
-  # console.log "using #{dialectManager.getCurrentRulesName()}"
-  
   if _.isString proofText
     proofText = _parseProof proofText
   proof = proofText
@@ -287,6 +283,8 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
     theLine = proof.getLine lineNumber
     if not theLine
       throw new Error "Could not find line #{lineNumber} in #{proofText}"
+
+  theRules ?= theLine.getDialect().getRules()
 
   # Avoid re-doing verification. (NB doing this would reuqire 
   # that proof objects do not change sentences or rules!)
@@ -380,7 +378,7 @@ _linesCitedAreOk = (line) ->
     if not (found.type in ['line','block'])
       return "you cannot cite line #{num} because it is a #{found.type.replace(/_/g,' ')}."
     if found.type is 'line' and found.status.sentenceParsed isnt true
-      languageNames = util.getLanguageNames()
+      languageNames = util.getLanguageNames(line.getDialect())
       return "you cannot cite line #{num} yet because it does not contain a correct sentence of #{languageNames.join(' or ')}."
     if found.type is 'block' 
       firstLine = found.getFirstLine()
@@ -388,7 +386,7 @@ _linesCitedAreOk = (line) ->
       if lastLine?.type is 'block'
         return "you cannot cite #{num} because it finishes with an unclosed (sub)subproof (you must close it, then cite it)"
       if not (firstLine? and lastLine? and firstLine.status.sentenceParsed and lastLine.status.sentenceParsed)
-        languageNames = util.getLanguageNames()
+        languageNames = util.getLanguageNames(line.getDialect())
         return "you cannot cite subproof #{num} yet because it contains lines that are not correct sentence of #{languageNames.join(' or ')}."
   return true
 exports._linesCitedAreOk = _linesCitedAreOk
@@ -397,20 +395,17 @@ exports._linesCitedAreOk = _linesCitedAreOk
 checkLineAccordsWithOneOfTheseRules = (line, rules) ->
   errorMessages = []
   for aRule in rules
-    res = aRule.check(line)
-    if res is true
+    result = aRule.match(line)
+    if result.matches isnt false
+      aRule.recordUse(line, result.matches)
+      line.status.addMessage(text) for text in result.messages
       line.status.verified = true
       return true
-    # The rule does not match.  Remove any error message
-    # in case a later rule does match.
-    msg = line.status.popMessage()
-    while msg? and msg isnt ''
-      errorMessages.push(msg) 
-      msg = line.status.popMessage()
+    # The rule does not match, but a later one may.  (Show the last problem found first.)
+    errorMessages.push(result.messages.reverse()...)
     
   # None of the rules matched.
   line.status.verified = false
-  # Put the error messages back.
   if errorMessages.length is 1
     line.status.addMessage(errorMessages[0])
   if errorMessages.length > 1
