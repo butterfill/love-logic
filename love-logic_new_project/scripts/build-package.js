@@ -12,7 +12,6 @@ const excludedDirs = new Set([
   '.build',
   'dist',
   'docs',
-  'examples',
   'node_modules',
   'scripts',
   'test',

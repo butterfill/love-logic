@@ -1,19 +1,16 @@
-# Prenex Normal Form
+# Prenex normal form
 
-Convert parsed expressions to Prenex Normal Form (PNF), simplify, and sort.
-
-The example below should run without errors (doctested). It prints a string representation of the PNF.
+Convert a sentence to prenex normal form, simplify it and put its parts in a standard order.
 
 ```coffee doctest
 fol = require './fol'
-# Default dialect is 'lpl' (already set).
-expr = fol.parse 'not (exists x P(x)) or (all x Q(x))'
-pnf = expr.convertToPNFsimplifyAndSort()
-console.log pnf.toString()
+fol.setDialect 'lpl'
+write = (text) -> fol.parse(text).convertToPNFsimplifyAndSort().toString()
+console.log write('not (A or not B)')
+console.log write('B and not A') is write('not (A or not B)')   #=> true
+console.log write('not exists x F(x)') is write('all y not F(y)')   #=> true
 ```
 
-Notes:
-- All connectives other than `not`, `and` and `or` are replaced, including `↑` (nand) and `↓` (nor).
+- All connectives other than `not`, `and` and `or` are replaced.
 - Each quantifier is given its own variable. Free variables keep their names.
-- If you work directly with ASTs, ensure you convert to PNF before applying PNF-only operations.
-- Use `expression.toString()` to view expressions with symbols for the current dialect.
+- Sentences with the same normal form are equivalent. But equivalent sentences can have different normal forms, such as `A` and `A or (A and B)`.

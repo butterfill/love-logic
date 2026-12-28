@@ -1,30 +1,18 @@
-# Documentation Index
+# Documentation
 
-Welcome to the project documentation. These guides contain runnable CoffeeScript doctests that you can validate locally.
+For using the package:
 
-How to use
-- Validate doctests: `npm run docs:test`
-- Run examples: `npm run examples`
+- [Guide to using the package](../README-awfol-library-AGENTS.md): sentences, proofs, dialects and common mistakes
+- [Tree proofs](tree_proofs.md): create, check and store them
 
-Guides
-- Overview: High-level architecture of parsers, evaluator, and proof engine
-  - ./overview.md
-- Evaluation: Evaluate FOL sentences against a world with examples
-  - ./evaluation.md
-- Prenex Normal Form: Convert expressions to PNF (simplify and sort) with examples
-  - ./normal_form.md
-- Proofs (Fitch): Parse and verify proofs, including subproofs, dialect example, and quantified rules
-  - ./proofs.md
-- Tree proofs: Create, check and store tree proofs
-  - ./tree_proofs.md
-- Parsers and Dialects: Grammar files, regeneration with jison, and quick parse doctest
-  - ./parsers.md
-- Substitutions and Matching: Patterns, matches, and substitutions with examples
-  - ./substitutions.md
-- Testing docs: Doctest format, #=> output assertions, and conventions
-  - ./testing.md
+For working on the library (see also `AGENTS.md` at the top of the repository):
 
-Notes
-- Doctest code blocks are marked as `coffee doctest`.
-- Expected output lines within doctests use `#=>` to assert substrings in stdout.
-- Some examples are dialect-sensitive; the guide sets the dialect explicitly when required.
+- [Overview](overview.md): what each module does
+- [Evaluation](evaluation.md): whether a sentence is true in a world
+- [Prenex normal form](normal_form.md)
+- [Substitutions and matching](substitutions.md)
+- [Proofs](proofs.md): natural deduction
+- [Parsers and dialects](parsers.md): editing the grammars
+- [Testing](testing.md): what the tests cover and when to add one
+
+Code blocks marked `coffee doctest` are run by `npm run docs:test`, which checks that they print what follows each `#=>`.

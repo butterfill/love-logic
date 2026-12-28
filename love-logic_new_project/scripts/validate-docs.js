@@ -6,15 +6,16 @@
  ```
  in all Markdown files under the docs directory, using CoffeeScript via Node's loader.
 
- Validation rule: blocks must execute without throwing.
+ Blocks must execute without throwing, and print what follows each `#=>`.
 */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const DOCS_DIR = path.join(__dirname, '..', 'docs');
-const TMP_PREFIX = 'tmp_rovodev_doctest_';
+const ROOT_DIR = path.join(__dirname, '..');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 
 function findMarkdownFiles(dir) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -40,7 +41,7 @@ function extractDoctestBlocks(md) {
   return blocks;
 }
 
-function runBlock(code, idx, contextLabel) {
+function runBlock(code, contextLabel) {
   // Split out expected assertions (#=> ...).
   const lines = code.split(/\r?\n/);
   const expected = [];
@@ -56,18 +57,23 @@ function runBlock(code, idx, contextLabel) {
       actualLines.push(line);
     }
   }
-  const adjustedCode = actualLines.join('\n');
+  // The code is run from a temporary directory, so `./` needs to be made absolute.
+  const adjustedCode = actualLines
+    .join('\n')
+    .replace(/(require\(?\s*['"])\.\//g, (_, start) => `${start}${ROOT_DIR}/`);
 
-  const tmpFile = path.join(__dirname, '..', `${TMP_PREFIX}${idx}.coffee`);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awfol-doctest-'));
+  const tmpFile = path.join(tmpDir, 'doctest.coffee');
   fs.writeFileSync(tmpFile, adjustedCode, 'utf8');
   const result = spawnSync(process.execPath, ['-r', 'coffeescript/register', tmpFile], {
+    cwd: ROOT_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: process.env,
     encoding: 'utf8'
   });
   const stdout = result.stdout || '';
   const stderr = result.stderr || '';
-  try { fs.unlinkSync(tmpFile); } catch (_) {}
+  fs.rmSync(tmpDir, { recursive: true, force: true });
   if (result.status !== 0) {
     process.stderr.write(stdout + stderr);
     throw new Error(`Doctest failed (exit ${result.status}).`);
@@ -86,8 +92,8 @@ function main() {
   for (const file of files) {
     const md = fs.readFileSync(file, 'utf8');
     const blocks = extractDoctestBlocks(md);
-    blocks.forEach((code, i) => {
-      runBlock(code, `${path.basename(file)}_${i}`, file);
+    blocks.forEach((code) => {
+      runBlock(code, file);
       count += 1;
     });
   }

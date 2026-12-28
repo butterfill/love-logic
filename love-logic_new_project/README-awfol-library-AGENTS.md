@@ -1,117 +1,39 @@
-# README awfol Library for Agents
+# Using `@butterfill/awfol`
 
-This document is for coding agents that need to use `@butterfill/awfol` in an application. (To change the library itself, read `AGENTS.md` at the top of the repository.)
+This guide is for anyone, and any coding agent, using the package in an application. (To change the library itself, read `AGENTS.md` at the top of the repository.)
 
-It describes the supported package surface, the runtime model, the main gotchas, and the shortest path to solving common tasks.
+The package parses sentences of first-order logic, evaluates them, puts them in normal form and matches them against patterns. It also checks natural deduction (Fitch-style) proofs and tree proofs. The TypeScript declarations describe every function: `types/index.d.ts` here, or `dist/index.d.ts` in the published package.
 
-## What this library is
+## Before you start
 
-`@butterfill/awfol` is a logic library for:
+1. **Specify the dialect.** It determines how sentences are read and written, and which rules of proof apply.
+2. **`fol.parse` throws if it fails; `proof.parse` returns a string.** So do `tree.fromSequent`, `clone` on a proof and other functions which parse whole proofs.
+3. **Call `verify()` before `listErrorMessages()`.** Until then, most mistakes are not listed.
+4. **Having different normal forms does not show that sentences are not equivalent.** See [Normal forms](#normal-forms).
+5. **Import from the package, not from its source files.** Avoid `fol._dialectManager` too, which is internal.
 
-- parsing first-order logic sentences
-- evaluating sentences against worlds
-- converting expressions to prenex normal form
-- matching and substituting logical forms
-- parsing and verifying Fitch-style proofs
-
-The package exposes:
-
-- a main `fol` API
-- a main `proof` API
-- a `tree` API for tree proofs
-- static symbol tables via `symbols`
-
-## Package names and entrypoints
-
-Primary package:
-
-- `@butterfill/awfol`
-
-Subpaths:
-
-- `@butterfill/awfol/proofs`
-- `@butterfill/awfol/browser`
-
-Standalone browser artifact:
-
-- `dist/browser/love-logic.global.js`
-- `dist/browser/love-logic.global.min.js`
-
-## How to import it
-
-Normal ESM use:
+## Importing
 
 ```js
 import { fol, proof, tree, symbols } from '@butterfill/awfol';
 ```
 
-Convenience named exports:
+The package is ESM only. `@butterfill/awfol/proofs` provides `proof`, `parseProof` and `tree`. `@butterfill/awfol/browser` provides the same as the main entry point. They all share the current dialect. (In 1.2.0 and earlier, each had its own.)
 
-```js
-import {
-  parse,
-  parseUsingSystemParser,
-  setDialect,
-  parseProof
-} from '@butterfill/awfol';
-```
+For a web page without a bundler, `dist/browser/love-logic.global.min.js` sets `window.fol`, `proof`, `tree`, `symbols` and `loveLogic`.
 
-Proof-focused import:
+## Dialects
 
-```js
-import { proof, parseProof } from '@butterfill/awfol/proofs';
-```
+| Dialect | Textbook | Examples of its notation | Tree proofs |
+| --- | --- | --- | --- |
+| `lpl` (default) | Language, Proof and Logic | `F(a) ∧ G(b)`, `A → B` | yes |
+| `forallx` | forall x | `Fa & Gb`, `A → B` | no |
+| `teller` | A Modern Formal Logic Primer | `Fa & Gb`, `A ⊃ B` | no |
+| `logicbook` | The Logic Book | `Fa & Gb`, `A ⊃ B` | yes |
 
-For local package testing before publishing:
+`fol.getAllDialectNamesAndDescriptions()` lists them. All of them accept words and several symbols for connectives, such as `A and B`, `A & B` or `A ∧ B`.
 
-```js
-import { fol, proof } from './dist/index.mjs';
-```
-
-## Mental model
-
-The library has two important entrypoints:
-
-- `fol` for expressions and dialect management
-- `proof` for proof parsing and proof verification
-
-The crucial runtime fact is that `fol.parse(...)` returns a decorated expression object, not just a plain AST. Those decorated expressions have methods like:
-
-- `.toString()`
-- `.evaluate()`
-- `.getNames()`
-- `.getPredicates()`
-- `.getFreeVariableNames()`
-- `.convertToPNFsimplifyAndSort()`
-
-Similarly, `proof.parse(...)` returns either:
-
-- a decorated proof object on success
-- a string error message on parse failure
-
-## Global dialect state
-
-The dialect is global mutable state.
-
-This affects:
-
-- how parsing works
-- how expressions stringify
-- which proof rules are active
-
-Set it explicitly before doing work that depends on syntax or proof rules:
-
-```js
-fol.setDialect('lpl');
-```
-
-If you do not set the dialect, the default is `lpl`.
-
-All the package's entry points share the current dialect. (In 1.2.0 and earlier, each had its own.)
-
-### Specifying a dialect instead
-
-Prefer this in a server, or wherever more than one dialect is in use:
+You can specify a dialect when parsing:
 
 ```js
 const expr = fol.parse('Fa & Gb', { dialect: 'teller' });
@@ -119,449 +41,94 @@ const theProof = proof.parse(proofText, { dialect: 'forallx' });
 const treeProof = tree.decorateTreeProof(stored, { dialect: 'logicbook' });
 ```
 
-What you get always uses that dialect, whatever the current dialect is or becomes: for writing, for checking, and for anything derived from it, such as `theProof.clone()`. The dialect is not stored by `.toString()` or `.toBareTreeProof()`, so store it separately. An unknown dialect throws an error, even from `proof.parse`.
+What you get always uses that dialect, for writing, for checking and for anything derived from it, such as `theProof.clone()`. The dialect is not stored by `.toString()` or `.toBareTreeProof()`, so store it separately. An unknown dialect throws an error, even from `proof.parse`.
 
-`fol.parseUsingSystemParser(text, { dialect })` reads the system's own notation and writes in the dialect given.
+Otherwise, the current dialect is used. It is global. Changing it with `fol.setDialect('forallx')` also changes how existing sentences and proofs are written and checked, unless their dialect was specified. So in a server, or wherever several dialects are in use, specify the dialect.
 
-### Consequence for agents
+To show a stored sentence in another dialect, use `fol.parseUsingSystemParser(text, { dialect })`. This reads the notation of `lpl` and writes in the dialect given.
 
-Do not assume calls are independent if your code changes the dialect midway through a task. If a workflow mixes dialect-sensitive operations, set the dialect immediately before the operation that needs it.
-
-Good pattern:
+## Sentences
 
 ```js
-fol.setDialect('forallx');
-const expr = fol.parse('Fa');
-```
-
-## The supported public API
-
-## `fol`
-
-Main methods:
-
-- `fol.parse(text, options?)`
-- `fol.parseUsingSystemParser(text, options?)`
-- `fol.setDialect(name, version?)`
-- `fol.getCurrentDialectNameAndVersion()`
-- `fol.getAllDialectNamesAndDescriptions()`
-- `fol.getTextbookForDialect(name?)`
-- `fol.getLanguageNames()`
-- `fol.getPredLanguageName()`
-- `fol.getSymbols(name?)`
-- `fol.symbols`
-
-### `fol.parse(text, options?)`
-
-Parses under the dialect given by `options.dialect` or, without this, the current dialect. (`options` can also be a parser.)
-
-Behavior:
-
-- returns a decorated expression object
-- throws on parse failure
-
-### `fol.parseUsingSystemParser(text, options?)`
-
-Use when you need to parse using the built-in system parser regardless of the current dialect.
-
-Behavior:
-
-- returns a decorated expression object
-- throws on parse failure
-
-This is useful when converting canonical exercise data into the currently selected dialect.
-
-### `fol.getSymbols(name?)`
-
-Use this instead of reaching into dialect manager internals.
-
-This is public:
-
-- `fol.getSymbols()`
-- `fol.getSymbols('default')`
-
-Avoid using:
-
-- `fol._dialectManager`
-
-`_dialectManager` still exists for compatibility, but it is internal and should not be the first choice in new code.
-
-## Decorated expressions returned by `fol.parse(...)`
-
-Methods agents are most likely to need:
-
-- `expr.toString(options?)`
-- `expr.evaluate(world)`
-- `expr.getNames()`
-- `expr.getPredicates()`
-- `expr.getSentenceLetters()`
-- `expr.getFreeVariableNames()`
-- `expr.clone()`
-- `expr.negate()`
-- `expr.convertToPNFsimplifyAndSort()`
-- `expr.findMatches(pattern, matches?, options?)`
-- `expr.applyMatches(matches)`
-- `expr.applySubstitutions()`
-- `expr.getAllSubstitutionInstances()`
-
-### `expr.toString(options?)`
-
-Common usage:
-
-```js
-expr.toString({ replaceSymbols: true });
-expr.toString({ replaceSymbols: false });
-expr.toString({ replaceSymbols: true, symbols: fol.symbols.default });
-```
-
-### `expr.evaluate(world)`
-
-Evaluates an expression against a world object.
-
-Expected world shape:
-
-```js
-const world = {
-  domain: ['a', 'b'],
-  names: { a: 'a', b: 'b' },
-  predicates: {
-    F: [['a']],
-    R: [['a', 'b']]
-  }
-};
-```
-
-Notes:
-
-- the library expects `names` and `predicates`
-- predicate extensions are arrays of tuples
-- it throws for undefined names or unbound variables
-
-### `expr.getPredicates()`
-
-Returns objects like:
-
-```js
-[{ name: 'F', arity: 1 }]
-```
-
-### `expr.convertToPNFsimplifyAndSort()`
-
-This is the main public way to canonicalize expressions for comparison-style workflows.
-
-Typical pattern:
-
-```js
-const normalized = expr.convertToPNFsimplifyAndSort().toString({ replaceSymbols: true });
-```
-
-## `proof`
-
-Main method:
-
-- `proof.parse(text, options?)`
-
-Behavior:
-
-- returns a proof object on success
-- returns a string error message if parsing fails
-
-This is different from `fol.parse(...)`, which throws on failure.
-
-### Proof objects
-
-Common methods:
-
-- `theProof.verify()`
-- `theProof.listErrorMessages()`
-- `theProof.getLine(lineNumber)`
-- `theProof.toString(options?)`
-- `theProof.clone(options?)`
-- `theProof.detachChildren()`
-
-Typical safe pattern:
-
-```js
-const parsed = proof.parse(proofText);
-if (typeof parsed === 'string') {
-  // parse error
-} else {
-  const ok = parsed.verify();
-  const errors = ok ? '' : parsed.listErrorMessages();
+try {
+  const expr = fol.parse('exists x (Cube(x) and Large(x))', { dialect: 'lpl' });
+  expr.toString();                          // ∃x(Cube(x) ∧ Large(x))
+  expr.toString({ replaceSymbols: false }); // with the connectives as they were typed
+  expr.getPredicates();                     // [{ name: 'Cube', arity: 1 }, { name: 'Large', arity: 1 }]
+} catch (error) {
+  // error.message describes the syntax error
 }
 ```
 
-Call `verify()` before `listErrorMessages()`: until then, most mistakes are not listed.
+`fol.parse` returns a tree of objects, each with methods. The most useful are `toString`, `clone`, `negate`, `getNames`, `getPredicates`, `getSentenceLetters`, `getFreeVariableNames`, `isIdenticalTo`, `evaluate` and `convertToPNFsimplifyAndSort`, and those for [patterns](#patterns). They do not change the sentence. `getNames` and `getSentenceLetters` may return duplicates.
 
-### `theProof.getLine(lineNumber)`
+`toString` also accepts `symbols`, such as `symbols.default`, to use other symbols.
 
-`lineNumber` is the position in the text, counting from 1 and including dividers and blank lines, not the number written in the proof. Throws if there is no such line.
-
-Returns a line object with methods like:
-
-- `line.verify()`
-
-And status-like data:
-
-- `line.status`
-- `line.number`
-- `line.sentence`
-
-## `tree`
-
-For tree proofs (truth trees). Requires the dialect `logicbook` or `lpl`.
-
-- `tree.makeTreeProof(text)`: a tree proof with one node; add branches with `.addChild(text)` and `.addSib(text)`
-- `tree.decorateTreeProof(stored)`: adds methods to a stored tree proof, in place
-- `tree.fromSequent(text)`: returns a string if the text cannot be parsed
-- `tree.convertProofToTreeProof(proof)`
-- `tree.areDistinctProofs(first, second)`
-
-Common methods are `.verify()`, which returns `{ isCorrect, errorMessages }` (unlike `theProof.verify()`, which returns a boolean), and `.toBareTreeProof()`, which returns plain data for storage. There is nothing for displaying tree proofs. See `docs/tree_proofs.md`.
-
-## `symbols`
-
-`symbols` is a collection of symbol tables:
-
-- `symbols.default`
-- `symbols.teller`
-- `symbols.forallx`
-- `symbols.logicbook`
-- `symbols.copi`
-
-Useful when you need deterministic stringification independent of current dialect:
+### Evaluating
 
 ```js
-expr.toString({ replaceSymbols: true, symbols: symbols.default });
-```
-
-## Error behavior summary
-
-This matters because the library is not uniform across modules.
-
-### `fol.parse(...)`
-
-- throws on parse error
-
-### `fol.parseUsingSystemParser(...)`
-
-- throws on parse error
-
-### `proof.parse(...)`
-
-- returns a string on parse error
-- does not throw for ordinary proof-parse failure
-
-### `expr.evaluate(world)`
-
-- may throw if the world is malformed for the expression
-
-## Best practices for agents
-
-## 1. Specify the dialect, or set it explicitly
-
-Especially before:
-
-- parsing user input
-- parsing proofs
-- stringifying for user display
-
-## 2. Normalize only when you actually need normalization
-
-If you just need display, use:
-
-- `expr.toString(...)`
-
-If you need canonicalized logical comparison, use:
-
-- `expr.convertToPNFsimplifyAndSort()`
-
-## 3. Treat decorated expressions as the API
-
-Do not build new code around deep AST internals unless there is no public method that does the job.
-
-Good:
-
-- `expr.getNames()`
-- `expr.getPredicates()`
-- `expr.evaluate(world)`
-
-Avoid if possible:
-
-- direct structural assumptions about every AST node type
-
-## 4. Handle proof parse failures differently from sentence parse failures
-
-Use `try/catch` for `fol.parse(...)`.
-
-Use `typeof result === 'string'` for `proof.parse(...)`.
-
-## 5. Do not rely on undocumented internals
-
-Avoid:
-
-- `fol._dialectManager`
-- deep imports into source files
-- internal modules like `util`, `match`, `normal_form`, `op`
-
-The supported surface is the package exports.
-
-## Common tasks
-
-## Parse and display a sentence
-
-```js
-import { fol } from '@butterfill/awfol';
-
-fol.setDialect('lpl');
-const expr = fol.parse('A and B');
-console.log(expr.toString({ replaceSymbols: true }));
-```
-
-## Parse canonical syntax and display in current dialect
-
-```js
-import { fol } from '@butterfill/awfol';
-
-const expr = fol.parseUsingSystemParser('all x F(x)');
-fol.setDialect('forallx');
-console.log(expr.toString({ replaceSymbols: true }));
-```
-
-## Evaluate a sentence in a world
-
-```js
-import { fol } from '@butterfill/awfol';
-
-const expr = fol.parse('F(a)');
 const world = {
-  domain: ['obj1'],
-  names: { a: 'obj1' },
-  predicates: { F: [['obj1']] }
+  domain: [1, 2, 3],
+  names: { a: 1, b: 2 },
+  predicates: { Cube: [[1]], Larger: [[1, 2]] }
 };
-console.log(expr.evaluate(world));
+fol.parse('Cube(a) and Larger(a,b)').evaluate(world); // true
 ```
 
-## Check for free variables
+Each predicate's extension is a list of tuples, even if it has one place. `evaluate` throws if a name is missing from the world or a variable is free.
+
+### Normal forms
+
+`expr.convertToPNFsimplifyAndSort()` returns the sentence in prenex normal form, simplified and in a standard order. If two sentences have the same normal form, they are equivalent. The converse does not hold: `A` and `A or (A and B)` are equivalent but have different normal forms. `isPNFExpressionEquivalent` compares two sentences already in normal form, allowing for differences in their bound variables; it has the same limitation.
+
+### Patterns
+
+`φ`, `ψ` and `χ` stand for any sentence; `α`, `β` and `τ` stand for terms.
 
 ```js
-const expr = fol.parse('F(x) and G(a)');
-const free = expr.getFreeVariableNames();
-```
-
-## Canonicalize an answer
-
-```js
-const normalized = fol
-  .parse(answer)
-  .convertToPNFsimplifyAndSort()
-  .toString({ replaceSymbols: true });
-```
-
-## Parse and verify a proof
-
-```js
-import { fol, proof } from '@butterfill/awfol';
-
-fol.setDialect('lpl');
-const parsed = proof.parse(proofText);
-
-if (typeof parsed === 'string') {
-  console.log('Parse error:', parsed);
-} else {
-  const ok = parsed.verify();
-  console.log(ok ? 'valid' : parsed.listErrorMessages());
+const pattern = fol.parse('not not φ');
+const matches = fol.parse('not not (A and B)').findMatches(pattern);
+if (matches !== false) {
+  fol.parse('φ').applyMatches(matches).toString(); // A ∧ B
 }
 ```
 
-## Browser use
+`findMatches` returns `false` if there is no match. `{}` is a match, for a pattern without metavariables. The values in `matches` have no methods of their own.
 
-ESM in browser app:
+## Proofs
 
 ```js
-import { fol } from '@butterfill/awfol/browser';
+const theProof = proof.parse(`| A and B     // premise
+|---
+| A           // and elim 1
+| B           // and elim 1
+| B and A     // and intro 4,3`, { dialect: 'lpl' });
+
+if (typeof theProof === 'string') {
+  // The layout or numbering is wrong: this is a message for the user.
+} else if (!theProof.verify()) {
+  theProof.listErrorMessages();
+}
 ```
 
-Legacy browser global bundle:
+- A justification follows `//` or at least three spaces.
+- Subproofs are shown with `|` or by indentation. A line like `---` divides premises from what follows.
+- Lines may be numbered (`1. A and B`). If not, they are numbered by position, counting dividers and blank lines: here, the lines after the divider are 3, 4 and 5. (So starting the text with a blank line would change the numbers.)
+- A sentence or justification which cannot be parsed does not stop `proof.parse`. It is reported by `verify` and `listErrorMessages`.
 
-```html
-<script src="/path/to/love-logic.global.min.js"></script>
-<script>
-  fol.setDialect('lpl');
-  const expr = fol.parse('A and B');
-</script>
-```
+`getPremises()` and `getConclusion()` return sentences (`getConclusion` may return `false`). `getLine(n)` returns the line at position `n` in the text, counting from 1, whatever number is written there; it has `verify()`, `getErrorMessage()` and `sentence`.
 
-Globals provided:
+## Tree proofs
 
-- `window.fol`
-- `window.proof`
-- `window.symbols`
-- `window.loveLogic`
+`tree.makeTreeProof(text, options)` creates a tree proof. Its `verify()` returns `{ isCorrect, errorMessages }`, not a boolean. To store one, use `toBareTreeProof()`, and `tree.decorateTreeProof(stored, options)` to restore it. See [`docs/tree_proofs.md`](docs/tree_proofs.md). The package does not display tree proofs.
 
-## Install and publish notes
+## Installing
 
-Private GitHub Packages registry:
-
-- package name: `@butterfill/awfol`
-- registry: `https://npm.pkg.github.com`
-
-Typical install setup in `.npmrc`:
+The package is on GitHub Packages, which needs a token. In `.npmrc`:
 
 ```ini
 @butterfill:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=YOUR_GITHUB_PAT
 ```
 
-Install:
-
-```bash
-npm install @butterfill/awfol
-```
-
-Publish from this repo (this runs `npm run test:all` first):
-
-```bash
-npm publish
-```
-
-## Development and verification commands
-
-From `love-logic_new_project/`:
-
-- `npm test`
-- `npm run docs:test`
-- `npm run examples`
-- `npm run build`
-- `npm run test:package`
-- `npm run test:all`
-
-If an agent changes packaging, entrypoints, or browser outputs, it should run at least:
-
-- `npm run test:package`
-
-Do not remove anything from the public API because it looks unused: applications such as `love-logic-server` use it. `tree` was once left out of the package for this reason. The complete list is in `test-package/public-api.test.mjs`; the format returned by `.toBareTreeProof()` is also fixed, because students' answers are stored in it.
-
-If an agent changes runtime behavior, it should run:
-
-- `npm run test:all`
-
-## Important limitations
-
-- The source remains CoffeeScript-based internally.
-- The public package API is ESM.
-- The browser global bundle is supported, but it is a secondary artifact.
-- Some internal modules exist for historical reasons; they are not the preferred integration surface.
-- License terms should be checked before wider redistribution.
-
-## Short checklist for agents
-
-Before writing code that uses this library:
-
-1. Import from `@butterfill/awfol`, not deep source files.
-2. Set the dialect explicitly if syntax or proof rules matter.
-3. Use `try/catch` for `fol.parse(...)`.
-4. Use string-check handling for `proof.parse(...)`.
-5. Prefer decorated-expression methods over AST internals.
-6. Use `fol.getSymbols(...)`, not `fol._dialectManager`.
-7. Keep `dist/` usage in mind for local package testing.
+Then run `npm install @butterfill/awfol`.

@@ -1,13 +1,14 @@
 # Overview
 
-This project provides parsers for first-order logic (FOL) across multiple dialects and a Fitch-style proof engine. It also includes tools for evaluating FOL sentences against a world, converting to Prenex Normal Form (PNF), and applying substitutions/matching.
+- `fol.coffee`: parses sentences and adds methods to them. Also sets the current dialect.
+- `dialect_manager/`: which symbols, parser and rules each dialect uses.
+- `symbols.coffee`: the symbols each dialect is written with.
+- `parser/`: a grammar for each language, and the parser generated from it.
+- `util.coffee`: walking, comparing, cloning and writing expressions.
+- `match.coffee`, `substitute.coffee`, `op.coffee`: matching patterns, substitution and negation.
+- `normal_form.coffee`: prenex normal form and equivalence.
+- `evaluate.coffee`: whether a sentence is true in a world.
+- `proofs/`: parsing and checking proofs. The rules are in `*_rules.coffee`, one file for each textbook.
+- `src-entry/` and `types/`: what the package exports, and its TypeScript declarations.
 
-Core modules:
-- `fol.coffee`: Public API that ties together parsing, substitution, normal form conversions, evaluation, and dialect management.
-- `parser/*`: Jison grammars and generated parsers for supported dialects.
-- `proofs/*`: Proof parsing and verification (Fitch-style), with rules per textbook dialect.
-- `evaluate.coffee`: Evaluate parsed expressions against a provided world.
-- `normal_form.coffee`: Convert expressions to PNF, simplify, and sort.
-- `substitute.coffee`, `match.coffee`, `util.coffee`: Utilities for substitutions, matching, and expression traversal.
-
-See `docs/evaluation.md` and `docs/normal_form.md` for runnable examples.
+`AGENTS.md` at the top of the repository explains how these work together.
