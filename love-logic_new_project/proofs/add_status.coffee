@@ -80,9 +80,6 @@ class LineStatus
     # console.log "adding #{text}"
     # console.log @line
     @messages.push text
-  addMessageIfNoneAlready : (text) -> 
-    if @messages.length is 0
-      @messages.push text
   clearMessages : () ->
     @messages = []
     @_althoughIdx = undefined
@@ -90,12 +87,6 @@ class LineStatus
   resetMessages : () ->
     @clearMessages()
     @messages = _.clone @_parsingMessages
-  popMessage : () ->
-    if @messages.length > 0
-      msg = @messages.pop()
-      @_althoughIdx = undefined if @_althoughIdx is @messages.length
-      return msg
-    return ''
   # An 'although' message is one that describes something correct about the
   # use of the rule. (e.g. 'although your conclusion has the right form ...')
   # Further 'although' messages are joined to the first one.

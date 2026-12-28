@@ -397,20 +397,17 @@ exports._linesCitedAreOk = _linesCitedAreOk
 checkLineAccordsWithOneOfTheseRules = (line, rules) ->
   errorMessages = []
   for aRule in rules
-    res = aRule.check(line)
-    if res is true
+    result = aRule.match(line)
+    if result.matches isnt false
+      aRule.recordUse(line, result.matches)
+      line.status.addMessage(text) for text in result.messages
       line.status.verified = true
       return true
-    # The rule does not match.  Remove any error message
-    # in case a later rule does match.
-    msg = line.status.popMessage()
-    while msg? and msg isnt ''
-      errorMessages.push(msg) 
-      msg = line.status.popMessage()
+    # The rule does not match, but a later one may.  (Show the last problem found first.)
+    errorMessages.push(result.messages.reverse()...)
     
   # None of the rules matched.
   line.status.verified = false
-  # Put the error messages back.
   if errorMessages.length is 1
     line.status.addMessage(errorMessages[0])
   if errorMessages.length > 1

@@ -56,9 +56,9 @@ If the layout or numbering is wrong, `proof.parse` returns a message instead of 
 1. the sentence and justification were parsed;
 2. the rule set's `generalRequirements`, such as no free variables;
 3. each cited line or subproof exists and can be cited from here;
-4. at least one form of the rule named accepts the line (`rule.check`).
+4. at least one form of the rule named accepts the line (`rule.match`).
 
-`rule.check` relies on the earlier steps. It does not look at which rule was named, nor whether lines can be cited. When it succeeds, it adds the rule and matches to `line.rulesChecked`, which the rules for trees use.
+`rule.match` relies on the earlier steps. It does not look at which rule was named, nor whether lines can be cited. It returns the matches, and any messages for the user, without changing the line: keep it that way. (`rule.check` calls `rule.match` and records the results.) When a rule is used successfully, it is added with the matches to `line.rulesChecked`, which the rules for trees use.
 
 Tree proofs need more than checking every line: use `verify` from `proofs/tree_proof.coffee`.
 

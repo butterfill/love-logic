@@ -6,6 +6,11 @@
 # Having created a rule, use `.check` to see whether a line conforms to the rule:
 #     `rule.from( rule.subproof('φ','contradiction') ).to('not φ').check(line)`
 #
+# Or use `.match` to see whether a line conforms to the rule without recording anything:
+# it returns the matches and any messages for the proof writer.  Within this module, checking
+# whether requirements are met never changes the line.  Instead the functions that do this
+# are given `explain`, which they call with a message.
+#
 # Note that this module doesn't care at all about the actual justification given.
 # (It does care about which lines or subproofs are cited; but it does not 
 # check whether the proof writer can cite these lines or subproofs (`add_verification`
@@ -239,21 +244,34 @@ class _From
     @whereReqs.push requirement
     return @ 
 
-  check : (line) ->
+  # Does `line` conform to this rule?  Returns `matches` (`false` if not) and `messages`,
+  # a list of explanations for the proof writer.  Does not change `line`.
+  match : (line) ->
+    messages = []
+    explain = (text) -> messages.push(text)
     # First test `.from` and `.to` requirements
-    test = checkRequirementsMet(line, @_requirements)
-    return false if test is false
-    # Store info about the rule and matches in the line
-    # (this is useful for tree proofs):
-    currentMatches = test
+    currentMatches = matchRequirements(line, @_requirements, explain)
+    if currentMatches is false
+      messages.push(describeRequirements(line, @_requirements)) if messages.length is 0
+      return {matches:false, messages}
     # Test the `.where` requirements
     for req in @whereReqs
-      test = req.check(line, currentMatches, @)
-      return false if test is false
-      currentMatches = test
-    # All tests passed:
+      currentMatches = req.check(line, currentMatches, @, explain)
+      break if currentMatches is false
+    return {matches:currentMatches, messages}
+  
+  # Store info about the rule and matches in the line
+  # (this is useful for tree proofs).
+  recordUse : (line, theMatches) ->
     line.rulesChecked ?= []
-    line.rulesChecked.push({rule:@, matches:currentMatches})
+    line.rulesChecked.push({rule:@, matches:theMatches})
+
+  # Returns true or false, and records the results in `line`.
+  check : (line) ->
+    result = @match(line)
+    line.status.addMessage(text) for text in result.messages
+    return false if result.matches is false
+    @recordUse(line, result.matches)
     return true
   
 
@@ -306,9 +324,9 @@ exports.previousLineCitesSameLines = () ->
 # A `.where` check function.
 # Use like `rule.from('exists τ φ').to( rule.matches('φ[τ-->α]').and.branches() ).where( rule.ruleIsAppliedToEveryExistingConstantAndANewConstant('α') )`
 exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) ->
-  return check:(line, priorMatches, rule)->
+  return check:(line, priorMatches, rule, explain)->
     unless priorMatches[termMetaVarName]?
-      line.status.addMessage("there is no name to branch on here. Use existential D without branching.")
+      explain("there is no name to branch on here. Use existential D without branching.")
       return false
     # Have all siblings been checked already?
     # The test passes if not.
@@ -342,14 +360,14 @@ exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) 
     
     for name in namesInBranch
       unless name in namesMatchedInApplyingTheRule
-        line.status.addMessage("you don’t have a branch for the name ‘#{name}’")
+        explain("you don’t have a branch for the name ‘#{name}’")
         return false 
     # One of the names to which the rule is applied must be a name
     # that doesn’t feature anywhere above:
     for name in namesMatchedInApplyingTheRule
       if not (name in namesInBranch)
         return priorMatches 
-    line.status.addMessage("you don’t branch for a new name")
+    explain("you don’t branch for a new name")
     return false
   
 
@@ -378,10 +396,10 @@ matches = (sentence) ->
   checkFunctions = [baseCheck]
   rulePart = {
     pattern : pattern
-    check : (line, priorMatches) ->
+    check : (line, priorMatches, explain) ->
       currentMatches = priorMatches
       for f in checkFunctions
-        test = f(line, currentMatches)
+        test = f(line, currentMatches, explain)
         # if test is false
         #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
         # else
@@ -474,14 +492,14 @@ matches = (sentence) ->
     # Use like `matches('phi').and.branches()
     branches : () ->
       @isBranchingRule = true
-      newCheck = (line, priorMatches) ->
+      newCheck = (line, priorMatches, explain) ->
         block = line.parent
         # This must be a subproof (not the main proof):
         unless block.parent?
-          line.status.addMessage('to use this rule you must branch')
+          explain('to use this rule you must branch')
           return false
         unless block.getFirstLine() is line
-          line.status.addMessage('to use this rule you must branch')
+          explain('to use this rule you must branch')
           return false 
         return priorMatches
       checkFunctions.push newCheck
@@ -489,11 +507,11 @@ matches = (sentence) ->
       
     # Use like `matches('phi').and.doesntBranch()
     doesntBranch : () ->
-      newCheck = (line, priorMatches) ->
+      newCheck = (line, priorMatches, explain) ->
         block = line.parent
         # Fine unless we are the first line of a subproof:
         if block?.getFirstLine() is line
-          line.status.addMessage('you cannot use this rule to branch')
+          explain('you cannot use this rule to branch')
           return false
         return priorMatches
       checkFunctions.push newCheck
@@ -535,10 +553,10 @@ exports.replace = (sentence, sub) ->
   return {
     pattern : pattern
     sub : sub
-    check : (line, priorMatches) ->
+    check : (line, priorMatches, explain) ->
       currentMatches = priorMatches
       for f in checkFunctions
-        test = f(line, currentMatches)
+        test = f(line, currentMatches, explain)
         # if test is false
         #   console.log "    did not match #{pattern} to #{line.sentence}, #{_matchesToString(priorMatches)}"
         # else
@@ -649,7 +667,7 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
     # console.log "    checked #{theName} does not appear above line #{line.number}: #{test}"
     if test isnt false
       # TODO : not working because `line` is the box rather than line where it’s used.
-      # line.status.addMessage("'#{theName}' must be a new name (although it may appear within a closed subproof)")
+      # explain("'#{theName}' must be a new name (although it may appear within a closed subproof)")
       return false
 
   return newMatches  
@@ -705,28 +723,28 @@ subproof = (premisePattern, conclusionPattern) ->
   premiseReq = convertTextToRequirementIfNecessary(premisePattern)
   conclusionReq = convertTextToRequirementIfNecessary(conclusionPattern)
   
-  baseCheck = (subproof, priorMatches) ->
+  baseCheck = (subproof, priorMatches, explain) ->
     premiseLine = subproof.getFirstLine()
     conclusionLine = subproof.getLastLine()
     currentMatches = priorMatches
-    testPremise1 = premiseReq.check(premiseLine, currentMatches)
+    testPremise1 = premiseReq.check(premiseLine, currentMatches, explain)
     # First try testing the premise and then then the conclusion:
     if testPremise1 isnt  false
       currentMatches = testPremise1
-      testConculsion1 = conclusionReq.check(conclusionLine, currentMatches)
+      testConculsion1 = conclusionReq.check(conclusionLine, currentMatches, explain)
       if testConculsion1 isnt false
         newMatches = testConculsion1
         return newMatches
     # Try testing the conclusion and then the premise:
     currentMatches = priorMatches
-    testConclusion2  = conclusionReq.check(conclusionLine, currentMatches)
+    testConclusion2  = conclusionReq.check(conclusionLine, currentMatches, explain)
     return false if testConclusion2 is false
     currentMatches = testConclusion2
-    testPremise2 = premiseReq.check(premiseLine, currentMatches)
+    testPremise2 = premiseReq.check(premiseLine, currentMatches, explain)
     return false if testPremise2 is false
     # Matching the premise may have settled what a name in the conclusion is, so 
     # check the conclusion again.  (Otherwise `.doesNotContainName` could be avoided.)
-    return conclusionReq.check(conclusionLine, testPremise2)
+    return conclusionReq.check(conclusionLine, testPremise2, explain)
     
   checkFunctions = [baseCheck]
   baseToString = () ->
@@ -738,10 +756,10 @@ subproof = (premisePattern, conclusionPattern) ->
     conclusion : conclusionReq
     contents : []   # Patterns for other lines (see `.contains`).
     
-    check : (subproof, priorMatches) ->
+    check : (subproof, priorMatches, explain) ->
       currentMatches = priorMatches
       for f in checkFunctions
-        test = f(subproof, currentMatches)
+        test = f(subproof, currentMatches, explain)
         return false if test is false
         currentMatches = test
       return currentMatches
@@ -838,9 +856,11 @@ _whichLinesMatchThisPattern  = (listOfLines, pattern, priorMatches) ->
 
 
 # Return false if not; matches made if yes.
-checkRequirementsMet = (line, theReqs) ->
-  preliminaryTest = checkCorrectNofLinesAndSubproofsCited(line, theReqs)
-  return false unless preliminaryTest
+matchRequirements = (line, theReqs, explain) ->
+  citationProblem = describeCitationProblem(line, theReqs)
+  if citationProblem?
+    explain(citationProblem)
+    return false
   
   citedLines = []
   # We make sure that each thing cited is a distinct object (which it need
@@ -865,16 +885,16 @@ checkRequirementsMet = (line, theReqs) ->
   citedBlocksPerms = _permutations citedBlocks
   for citedLineOrdering in citedLinesPerms
     for citedBlockOrdering in citedBlocksPerms
-      test = areRequirementsMetByTheseLinesAndBlocks(theReqs, line, citedLineOrdering, citedBlockOrdering)
+      test = areRequirementsMetByTheseLinesAndBlocks(theReqs, line, citedLineOrdering, citedBlockOrdering, explain)
       if test isnt false
         theMatches = test
         return theMatches
   
-  # The rule was not used correctly so update status message:
-  
-  # This method is called if it has been established that there is no 
-  # path along which all requirements can be met.
-  ruleName = line.getRuleName()
+  # There is no path along which all requirements can be met.
+  return false
+
+# Explain to the proof writer what the rule requires.
+describeRequirements = (line, theReqs) ->
   msg = []
   if theReqs.to?
     msg.push "on a line with the form #{theReqs.to.toString().replace(/-->/g,'/')}"
@@ -883,10 +903,9 @@ checkRequirementsMet = (line, theReqs) ->
       msg.push " citing a subproof of the form #{r.toString().replace(/-->/g,'/')}"
     else
       msg.push " citing a line of the form #{r.toString().replace(/-->/g,'/')}"
-  line.status.addMessageIfNoneAlready "you can only use #{ruleName} #{msg.join('; ')}."
-  return false
+  return "you can only use #{line.getRuleName()} #{msg.join('; ')}."
 
-areRequirementsMetByTheseLinesAndBlocks = (theReqs, line, citedLineOrdering, citedBlockOrdering) ->
+areRequirementsMetByTheseLinesAndBlocks = (theReqs, line, citedLineOrdering, citedBlockOrdering, explain) ->
   checkList = []
   if theReqs.to?
     checkList.push {
@@ -910,14 +929,15 @@ areRequirementsMetByTheseLinesAndBlocks = (theReqs, line, citedLineOrdering, cit
   # be multiple ways of meeting any single requirement.)
   checkListPermutations = _permutations(checkList)
   for thingsToCheck in checkListPermutations
-    test = areAllRequirementsMet(thingsToCheck)
+    test = areAllRequirementsMet(thingsToCheck, explain)
     if test isnt false
       theMatches = test
       return theMatches
 
   return false
 
-checkCorrectNofLinesAndSubproofsCited = (line, theReqs) ->
+# If the wrong number of lines or subproofs is cited, returns a message for the proof writer.
+describeCitationProblem = (line, theReqs) ->
   citedLines = line.getCitedLines()
   nofCitedLines = citedLines.length
   citedBlocks = line.getCitedBlocks()
@@ -931,19 +951,17 @@ checkCorrectNofLinesAndSubproofsCited = (line, theReqs) ->
     else
       nofLinesNeeded += 1
 
-  test = (nofLinesNeeded is nofCitedLines) and (nofSubproofsNeeded is nofCitedBlocks)
-  return true if test is true
+  if (nofLinesNeeded is nofCitedLines) and (nofSubproofsNeeded is nofCitedBlocks)
+    return undefined
   
-  # From here, we are just creating a message for the proof writer.
   describe = (nofLines, nofBlocks) ->
     parts = [numberToWords(nofLines, 'line'), numberToWords(nofBlocks, 'subproof')]
     return _.compact(parts).join(' and ') or 'nothing'
   needed = describe nofLinesNeeded, nofSubproofsNeeded
   cited = describe nofCitedLines, nofCitedBlocks
-  line.status.addMessage "you must cite #{needed} when using the rule #{line.getRuleName()} (you cited #{cited})."
-  return false
+  return "you must cite #{needed} when using the rule #{line.getRuleName()} (you cited #{cited})."
 
-areAllRequirementsMet = (thingsToCheck) ->
+areAllRequirementsMet = (thingsToCheck, explain) ->
   # console.log "  Start checking all requirements from scratch ..."
   matchedLinesAndBlocks = []
   currentMatches = {}
@@ -954,7 +972,7 @@ areAllRequirementsMet = (thingsToCheck) ->
       unless c in matchedLinesAndBlocks
         candidates.push(c)
     # candidates = checkThis.linesOrBlocks
-    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches)
+    test = doAnyCandidatesMeetThisReq(req, candidates, currentMatches, explain)
     return false if test is false
     {newMatches, matchedLineOrBlock} = test
     currentMatches = newMatches
@@ -962,9 +980,9 @@ areAllRequirementsMet = (thingsToCheck) ->
   return currentMatches
 
 # Returns false or the new matches made in meeting the requirement.
-doAnyCandidatesMeetThisReq = (req, candidates, priorMatches) ->
+doAnyCandidatesMeetThisReq = (req, candidates, priorMatches, explain) ->
   for lineOrBlock in candidates
-    test = req.check(lineOrBlock, priorMatches)
+    test = req.check(lineOrBlock, priorMatches, explain)
     if test isnt false 
       return {
         newMatches : test
@@ -983,7 +1001,7 @@ premise = () ->
 exports.premise = premise      
 # Note: we cannot just use `line.isPremise()` below because we do not
 # want to allow that a subproof can have more than one premise?
-_checkIsPremise = (line, priorMatches) ->
+_checkIsPremise = (line, priorMatches, explain) ->
   # The first line of any proof or subproof can be a premise.
   return priorMatches if not line.prev
   
@@ -991,7 +1009,7 @@ _checkIsPremise = (line, priorMatches) ->
   
   lineIsInASubproof = line.parent.parent?
   if lineIsInASubproof
-    line.status.addMessage "only the first line of a subproof may be a premise."
+    explain "only the first line of a subproof may be a premise."
     return false
   
   # From this point on, we are in the main proof (not in a subproof).
@@ -1008,16 +1026,16 @@ _checkIsPremise = (line, priorMatches) ->
     return false
   thereIsANonPremiseAbove = line.findAbove( isNeitherAPremiseNorASubproof )
   if thereIsANonPremiseAbove
-    line.status.addMessage  "premises may not occur after non-premises."
+    explain  "premises may not occur after non-premises."
     return false
   return priorMatches
 exports.premiseInTreeProof = () ->
-  premiseInTreeProofRule = (line, priorMatches) ->
+  premiseInTreeProofRule = (line, priorMatches, explain) ->
     # Only lines in the main proof (not subproofs) can be premises
     if line.parent.parent?
-      line.status.addMessage('you cannot have a premise (aka ‘assumption’, ‘set member’) in a branch')
+      explain('you cannot have a premise (aka ‘assumption’, ‘set member’) in a branch')
       return false
-    return _checkIsPremise(line, priorMatches)
+    return _checkIsPremise(line, priorMatches, explain)
   return {check:premiseInTreeProofRule}
     
 
@@ -1035,15 +1053,15 @@ branchContainsASimpleContradiction = (line) ->
 
 closeBranch = () ->
   return {
-    check : (line, priorMatches) ->
+    check : (line, priorMatches, explain) ->
       # Nothing can come after the closure of a branch!
       if line.next?
-        line.status.addMessage "You can only close on the final line of a branch."
+        explain "You can only close on the final line of a branch."
         return false 
       if branchContainsASimpleContradiction(line)
         return priorMatches
       # Failed to close:
-      line.status.addMessage "you can only close a branch if it contains either a sentence like ‘¬α=α’, or two sentences like ‘φ’ and ‘¬φ’."
+      explain "you can only close a branch if it contains either a sentence like ‘¬α=α’, or two sentences like ‘φ’ and ‘¬φ’."
       return false
   }
 exports.closeBranch = closeBranch
@@ -1053,13 +1071,13 @@ sentenceIsSelfIdentity = (s) -> (s?) and s.findMatches(_selfIdenticalPattern) is
 # This is a special rule: it needs to know which rule set it is in.
 openBranch = (theRules) ->
   return {
-    check : (line, priorMatches) ->
+    check : (line, priorMatches, explain) ->
       # Nothing can come after marking a branch open!
       if line.next?
-        line.status.addMessage "You can only put a ‘branch open’ marker on the final line of a branch."
+        explain "You can only put a ‘branch open’ marker on the final line of a branch."
         return false 
       if branchContainsASimpleContradiction(line)
-        line.status.addMessage "You can only mark a branch open if it contains neither a sentence like ‘¬α=α’, nor two sentences like ‘φ’ and ¬‘φ’."
+        explain "You can only mark a branch open if it contains neither a sentence like ‘¬α=α’, nor two sentences like ‘φ’ and ¬‘φ’."
         return false
       
       # Check that everything above can be ticked:
@@ -1068,7 +1086,7 @@ openBranch = (theRules) ->
       for aLineAbove in linesAbove
         tickChecker = theRules.getTickChecker(aLineAbove.sentence)
         unless tickChecker.checkIsDecomposedInTheseLines(aLineAbove, linesAbove)
-          line.status.addMessage "You can only mark a branch open if you have exhaustively decomposed every sentence on it, but line #{aLineAbove.number} has not been exhaustively decomposed."
+          explain "You can only mark a branch open if you have exhaustively decomposed every sentence on it, but line #{aLineAbove.number} has not been exhaustively decomposed."
           return false
       
       # Check that identity rules have been exhaustively applied
@@ -1113,11 +1131,11 @@ openBranch = (theRules) ->
           return true
         leftTargetSentences = (t.sentence for t in targetsForThisIdentity.left)
         unless allSubstitutionInstancesDoAppearAbove(leftTargetSentences, substitutionsLeft)
-          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
+          explain "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
           return false
         rightTargetSentences = (t.sentence for t in targetsForThisIdentity.right)
         unless allSubstitutionInstancesDoAppearAbove(rightTargetSentences, substitutionsRight)
-          line.status.addMessage "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
+          explain "You can only mark a branch open if you have exhaustively applied every identity statement in it, but you have not done so for the identity statement on line #{identityLine.number}."
           return false
         
       return priorMatches
