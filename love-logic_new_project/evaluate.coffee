@@ -75,7 +75,7 @@ Evaluator::evaluate = (sentence) ->
       @varStack[variableName] = []
     self = @
     theTest = _.some if sentence.type is 'existential_quantifier' 
-    theTest = _.all if sentence.type is 'universal_quantifier' 
+    theTest = _.every if sentence.type is 'universal_quantifier' 
     return theTest @world.domain, (object) ->
       self.varStack[variableName].push(object)
       res = self.evaluate sentence.left

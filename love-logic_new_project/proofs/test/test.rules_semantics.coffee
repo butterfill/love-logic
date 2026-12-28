@@ -145,7 +145,7 @@ findCountermodel = (cited, conclusion, asPremises) ->
   arbitraryNames = names
   arbitraryNames = _.difference(names, getNamesIn(s[0] for s in cited when s.length is 1)) if asPremises
   letters = _.uniq _.flatten(s.getSentenceLetters() for s in all)
-  predicates = _.uniq _.flatten(_.pluck(s.getPredicates(), 'name') for s in all)
+  predicates = _.uniq _.flatten(_.map(s.getPredicates(), 'name') for s in all)
 
   holds = ([first, others...], world) ->
     return evaluate(first, world) if others.length is 0
@@ -154,9 +154,9 @@ findCountermodel = (cited, conclusion, asPremises) ->
   for domain in [[1], [1,2]]
     pairs = _.flatten( ([x,y] for y in domain) for x in domain )
     extensions = {F:listSubsets([x] for x in domain), R:listSubsets(pairs)}
-    reassignments = listChoices _.zipObject([n, domain] for n in arbitraryNames)
-    options = _.zipObject([l, [true, false]] for l in letters)
-    nameAssignments = listChoices _.zipObject([n, domain] for n in names)
+    reassignments = listChoices _.fromPairs([n, domain] for n in arbitraryNames)
+    options = _.fromPairs([l, [true, false]] for l in letters)
+    nameAssignments = listChoices _.fromPairs([n, domain] for n in names)
     predicateAssignments = listChoices _.pick(extensions, predicates)
     for values in listChoices(options)
       for theNames in nameAssignments
@@ -179,7 +179,7 @@ listRules = (rules, path=[]) ->
 # Returns a description of the first problem found, if any.
 findProblem = (rule) ->
   steps = _.reject((createStep(rule, m) for m in listMatchesToTry(rule)), hasFreeVariables)
-  candidates = _.uniq _.compact(CONCLUSIONS.concat(_.pluck(steps, 'conclusion'))), String
+  candidates = _.uniqBy _.compact(CONCLUSIONS.concat(_.map(steps, 'conclusion'))), String
   acceptsWhatItDescribes = false
   for {cited, conclusion} in steps
     for asPremises in [true, false]

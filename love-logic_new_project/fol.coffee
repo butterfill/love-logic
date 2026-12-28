@@ -123,7 +123,7 @@ _decorate = (expression, dialect) ->
         return undefined 
       e.walk predicateFinder
       eq = (p1) -> "#{p1.name}*&!#{p1.arity}"
-      return _.uniq( _predicates, eq )
+      return _.uniqBy( _predicates, eq )
         
 
     # Get all sentence letters in the expression
