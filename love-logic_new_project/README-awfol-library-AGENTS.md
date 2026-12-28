@@ -29,7 +29,7 @@ A line can verify even if a cited step is wrong. Always check the whole proof. U
 import { fol, proof, tree, symbols } from '@butterfill/awfol';
 ```
 
-The package is ESM only. `@butterfill/awfol/proofs` provides `proof`, `parseProof` and `tree`. `@butterfill/awfol/browser` provides the same as the main entry point. These ESM entry points share the current dialect within one loaded copy of the package. (In 1.2.0 and earlier, each had its own.)
+The package is ESM only and has no dependencies. `@butterfill/awfol/proofs` provides `proof`, `parseProof` and `tree`. `@butterfill/awfol/browser` provides the same as the main entry point. These ESM entry points share the current dialect within one loaded copy of the package. (In 1.2.0 and earlier, each had its own.)
 
 For a web page without a bundler, `dist/browser/love-logic.global.min.js` sets `window.fol`, `proof`, `tree`, `symbols` and `loveLogic`. This standalone bundle has its own dialect setting.
 

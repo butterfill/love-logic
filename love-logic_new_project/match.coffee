@@ -7,8 +7,6 @@
 # any term.
 
 
-_ = require 'lodash'
-
 util = require './util'
 
 # If there is a way of selectively applying the substitutions in `pattern` and 
@@ -32,7 +30,10 @@ find = (expression, pattern, _matches={}) ->
     newMatches = findWithoutApplyingSubs(expression, patternWithSubsDone, _matches)
     return undefined if newMatches is false
     # If no new variable was bound, newMatches is the caller's map.
-    return _.mapValues(newMatches, util.cloneExpression)
+    clonedMatches = {}
+    for own k, v of newMatches
+      clonedMatches[k] = util.cloneExpression(v)
+    return clonedMatches
 
   # Note: `or false` so that `.find` returns false when `doAfterApplyingSubstitutions`
   # returns `undefined`.
@@ -70,7 +71,7 @@ findWithoutApplyingSubs = (expression, pattern, _matches={}) ->
       if targetVar of _matches
         return util.areIdenticalExpressions(targetValue, _matches[targetVar])
       else
-        _matches = _.clone _matches
+        _matches = Object.assign({}, _matches)
         if pattern.type is 'term_metavariable_hat'
           # a `term_metavariable_hat` can only match a `name_hat`
           return false unless targetValue.type is 'name_hat'

@@ -6,7 +6,7 @@
 #       2. A and B
 #     '''
 #     result = proof.parse(proof)
-#     if _.isString(result)
+#     if typeof result is 'string'
 #       # There was an error parsing the proof (e.g. duplicate line numbers)
 #     else
 #       theProof = result
@@ -22,8 +22,6 @@
 #       if not isLineOk
 #         errors = aLine.getErrorMessage()
 # ```
-_ = require 'lodash'
-
 blockParser = require './block_parser'
 addLineNumbers = require './add_line_numbers'
 addJustification = require './add_justification'
@@ -35,7 +33,7 @@ dialectManager = require('../dialect_manager/dialectManager')
 
 # Thankyou http://stackoverflow.com/questions/10073699/pad-a-number-with-leading-zeros-in-javascript
 padRight = (n, len) ->
-  n = "#{n}" unless _.isString(n)
+  n = "#{n}" unless typeof n is 'string'
   return n if n.length >= len
   return n+new Array(len - n.length + 1).join(' ') 
 
@@ -44,7 +42,7 @@ _decorate = (aProof) ->
   
   aProof.clone = (o) ->
     txt = aProof.toString()
-    return parse(txt, _.assign({dialect:aProof.getRoot().dialect}, o))
+    return parse(txt, Object.assign({dialect:aProof.getRoot().dialect}, o))
   
   # Useful for displaying tree proofs
   aProof.detachChildren = () ->
@@ -142,7 +140,7 @@ _decorate = (aProof) ->
         return undefined  # Keep walking.
     aProof.walk walker
     txt = ""
-    maxSentenceLength = _.max( ((x.sentence?.length + x.indentation?.length) for x in walker.result)  )
+    maxSentenceLength = Math.max(0, ((x.sentence.length + x.indentation.length) for x in walker.result)...)
     symbols = aProof.getDialect().getSymbols()
     tickSymbol = symbols.tick or '✓'
     tickSymbol = "#{tickSymbol} "

@@ -85,8 +85,6 @@
 
 
 
-_ = require 'lodash'
-
 util = require '../util'
 dialectManager = require '../dialect_manager/dialectManager'
 
@@ -96,7 +94,7 @@ dialectManager = require '../dialect_manager/dialectManager'
 
 
 parse = (lines) ->
-  if _.isString lines
+  if typeof lines is 'string'
     lines = lines.split('\n')
     
   if lines.length is 0
@@ -368,7 +366,7 @@ class Block
   # Note: this is mislabelled as it returns whatever is last, which may be a blank
   # line or a block.
   getLastLine : ->
-    return _.last @content if @content.length>0
+    return @content.slice(-1)[0] if @content.length>0
     return null
   
   # Returns blocks that are children of the current block.
@@ -471,17 +469,17 @@ class Block
     return leaves
   areAllBranchesClosed : () ->
     leaves = @getLeaves()
-    leafTypes = _.uniq(l.type for l in leaves)
+    leafTypes = util.uniq(l.type for l in leaves)
     return false unless leafTypes.length is 1
     return ('close_branch' in leafTypes)
   areAllBranchesClosedOrOpen : () ->
     leaves = @getLeaves()
-    leafTypes = _.uniq(l.type for l in leaves)
-    otherLeafTypes = _.difference(leafTypes, ['close_branch', 'open_branch'])
+    leafTypes = util.uniq(l.type for l in leaves)
+    otherLeafTypes = leafTypes.filter((t) -> t not in ['close_branch', 'open_branch'])
     return (otherLeafTypes.length is 0)
   hasOpenBranch : () ->
     leaves = @getLeaves()
-    leafTypes = _.uniq(l.type for l in leaves)
+    leafTypes = util.uniq(l.type for l in leaves)
     return ('open_branch' in leafTypes)
 
   toString : () ->
@@ -491,7 +489,7 @@ class Block
         return "[circular reference to #{value?.type}, depth #{value?._depth}]"
       if key is 'sentence'
         return util.expressionToString(value)
-      return undefined if _.isFunction value  # Ignore functions.
+      return undefined if typeof value is 'function'  # Ignore functions.
       return value
     return JSON.stringify @, _replacer, 4
           

@@ -23,8 +23,6 @@
 # the expressions or terms they have matched (see the core module `substitute.findMatches`).
 #
 
-_ = require 'lodash'
-
 util = require '../util'
 substitute = require '../substitute'
 normalForm = require '../normal_form'
@@ -49,11 +47,11 @@ _decorateRulesForTrees = (rules) ->
       rule = rules[key]
       rule.ruleSet ?= [rule] 
       continue
-    if _.isArray(rules[key])
+    if Array.isArray(rules[key])
       listOfRules = rules[key]
       for rule in listOfRules
         rule.ruleSet = listOfRules
-    if _.isObject(rules[key])
+    if typeof rules[key] is 'object' and rules[key] isnt null
       _decorateRulesForTrees(rules[key])
 
 makeTickCheckers = (rulesObject, tickCheckers) ->
@@ -68,7 +66,7 @@ makeTickCheckers = (rulesObject, tickCheckers) ->
     theTickChecker = tickCheckers[sentence.type] 
     # Default to true
     return dummyTrueTickChecker unless theTickChecker?
-    if _.isFunction(theTickChecker.checkIsDecomposedInEveryNonClosedBranch)
+    if typeof theTickChecker.checkIsDecomposedInEveryNonClosedBranch is 'function'
       return theTickChecker
     else
       # We need to go one level further into the tickChecker object.
@@ -108,7 +106,7 @@ tickIf = {}
 exports.tickIf = tickIf
 # NB: only works with tree proofs (because uses `.verifyTree`)
 tickIf.someRuleAppliedInEveryBranch = ( ruleSet ) ->
-  ruleSet = [ruleSet] unless _.isArray(ruleSet)
+  ruleSet = [ruleSet] unless Array.isArray(ruleSet)
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
     return (linesInBlock) ->
@@ -136,13 +134,13 @@ tickIf.someRuleAppliedInEveryBranch = ( ruleSet ) ->
 # NB: only works with tree proofs (because uses `.verifyTree`)
 tickIf.allRulesAppliedInEveryBranch = ( ruleSet ) ->
   # (Without this, a rule on its own would count as an empty set, so require nothing.)
-  ruleSet = [ruleSet] unless _.isArray(ruleSet)
+  ruleSet = [ruleSet] unless Array.isArray(ruleSet)
   
   getRequirement = (line) ->
     candidateLines = line.getLinesThatCiteMe()
     return (linesInBlock, rulesUsed) ->
       rulesUsed ?= []
-      rulesUsed = _.clone(rulesUsed)
+      rulesUsed = rulesUsed.slice()
       for l in linesInBlock
         if l in candidateLines
           # If we haven’t yet checked this line, we need to do that so that
@@ -177,7 +175,7 @@ tickIf.ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant = ( rule ) ->
   toPattern = rule._requirements.to.pattern
   fromMetaVariableNames = fromPattern.listMetaVariableNamesAsList()
   toMetaVariableNames = toPattern.listMetaVariableNamesAsList()
-  newMetaVariableNames = _.difference(toMetaVariableNames, fromMetaVariableNames)
+  newMetaVariableNames = toMetaVariableNames.filter((name) -> name not in fromMetaVariableNames)
   unless newMetaVariableNames.length is 1
     throw new Error "ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant contract broken, #{newMetaVariableNames}"
   theMetaVariableName = newMetaVariableNames[0]
@@ -196,7 +194,7 @@ tickIf.ruleAppliedAtLeastOnceAndAppliedToEveryExistingConstant = ( rule ) ->
           # A vacuous universal has just one instance for the whole branch.
           return true unless name?
           instantiated.push(name.name)
-      return instantiated.length > 0 and _.difference(namesUsed, instantiated).length is 0
+      return instantiated.length > 0 and namesUsed.every((name) -> name in instantiated)
 
   return {
     checkIsDecomposedInEveryNonClosedBranch : (line) ->
@@ -298,7 +296,7 @@ getPreviousLineWithSentence = (line) ->
 
 # A `.where` check function
 exports.previousLineMatches = (pattern) ->
-  if _.isString(pattern)
+  if typeof pattern is 'string'
     pattern = fol.parse(pattern)
   return check:(line, priorMatches, rule)->
     previousLine = getPreviousLineWithSentence(line)
@@ -313,7 +311,7 @@ exports.previousLineCitesSameLines = () ->
     # They must cite the same number of lines:
     return false unless line.getCitedLines().length is previousLine.getCitedLines().length
     # They must cite the same lines:
-    linesCitedByBoth = _.intersection( line.getCitedLines(), previousLine.getCitedLines() )
+    linesCitedByBoth = util.uniq(line.getCitedLines()).filter((l) -> l in previousLine.getCitedLines())
     return false unless linesCitedByBoth.length is line.getCitedLines().length
     return priorMatches
 
@@ -339,10 +337,10 @@ exports.ruleIsAppliedToEveryExistingConstantAndANewConstant = (termMetaVarName) 
     namesInBranch = []
     walker = (item) ->
       if item.sentence?
-        namesInBranch.push(item.sentence.getNames())
+        namesInBranch.push(item.sentence.getNames()...)
       return undefined # keep walking
     line.findAbove(walker)
-    namesInBranch = _.uniq(_.flatten(namesInBranch))
+    namesInBranch = util.uniq(namesInBranch)
     
     # Get a list of names matched in applying the rule:
     namesMatchedInApplyingTheRule = []
@@ -411,9 +409,9 @@ matches = (sentence) ->
           # The quantifier binds nothing so there is no name.  Existential elimination does not
           # allow this, except where another quantifier binds the same variable, as in 
           # `exists x exists x F(x)`.  In that case, count the variable as the name.
-          variable = _.first(pattern.clone().applyMatches(priorMatches).substitutions)?.from
+          variable = pattern.clone().applyMatches(priorMatches).substitutions?[0]?.from
           if variable? and doesAQuantifierBind(variable.name, line.sentence)
-            newMatches = _.clone priorMatches
+            newMatches = Object.assign({}, priorMatches)
             newMatches[nameThatMustBeNewClone.name] = variable
             return newMatches
           return priorMatches
@@ -450,7 +448,7 @@ matches = (sentence) ->
         return priorMatches if nameClone.type in ['term_metavariable', 'term_metavariable_hat']
         aSentenceClone = pattern.clone().applyMatches(priorMatches)
         # Replacing a variable with itself leaves nothing behind: `F(x)` in `all x F(x)`.
-        return priorMatches if _.some(aSentenceClone.substitutions, (s) -> s.from?.name is nameClone.name)
+        return priorMatches if aSentenceClone.substitutions?.some((s) -> s.from?.name is nameClone.name)
         delete aSentenceClone.substitutions
         delete aSentenceClone.box
         return false if doesSentenceContainName(nameClone.name, aSentenceClone)
@@ -599,7 +597,7 @@ doesLineMatchPattern = (line, pattern, priorMatches) ->
       delete body.substitutions
       newMatches = aSentence.findMatches body, priorMatches
       return false unless newMatches
-      newMatches = _.clone newMatches
+      newMatches = Object.assign({}, newMatches)
       newMatches[sub.to.name] = patternClone.substitutions[0].from
       return newMatches
     return false unless newMatches
@@ -677,7 +675,7 @@ doesAPremiseHereOrAboveContainThisName = (theName, aLine) ->
   return aLine.findAbove( test ) 
 
 convertTextToRequirementIfNecessary = (requirement) ->
-  return matches(requirement) if _.isString(requirement)
+  return matches(requirement) if typeof requirement is 'string'
   return requirement 
   
 
@@ -759,7 +757,7 @@ exports.subproof = subproof
 # in `listOfLines`.  Return new matches if success; otherwise return false.
 linesContainPatterns = (listOfLines, thePatterns, priorMatches) ->
   return priorMatches if thePatterns.length is 0
-  thePatterns = _.clone(thePatterns)
+  thePatterns = thePatterns.slice()
   pattern = thePatterns.pop()
   candidateMatches = _whichLinesMatchThisPattern(listOfLines, pattern, priorMatches)
   return false if candidateMatches.length is 0
@@ -799,10 +797,10 @@ matchRequirements = (line, theReqs, explain) ->
   # to keep track of which lines have been matched later.
   for l in line.getCitedLines()
     if l in citedLines
-      citedLines.push(_.clone(l))
+      citedLines.push(Object.assign({}, l))
     else
       citedLines.push(l)
-  # Don’t do the same for citedBlocks because _.clone removes some functions
+  # Don’t do the same for citedBlocks because copying a block like this removes some functions
   # we will need to call.  
   # TODO: find a way around this!  (Maybe need more elegant method to keep
   # track of what has been cited.)
@@ -887,7 +885,7 @@ describeCitationProblem = (line, theReqs) ->
   
   describe = (nofLines, nofBlocks) ->
     parts = [numberToWords(nofLines, 'line'), numberToWords(nofBlocks, 'subproof')]
-    return _.compact(parts).join(' and ') or 'nothing'
+    return parts.filter(Boolean).join(' and ') or 'nothing'
   needed = describe nofLinesNeeded, nofSubproofsNeeded
   cited = describe nofCitedLines, nofCitedBlocks
   return "you must cite #{needed} when using the rule #{line.getRuleName()} (you cited #{cited})."
@@ -1074,12 +1072,12 @@ openBranch = (theRules) ->
 exports.openBranch = openBranch
 
 parseAndDecorateIfNecessary = (sentence) ->
-  if _.isString sentence
+  if typeof sentence is 'string'
     sentence = fol.parse sentence, parser
   return sentence
 
 _parseNameIfNecessaryAndDecorate = (name) ->
-  return name unless _.isString(name)
+  return name unless typeof name is 'string'
   # (Use identity because not every dialect’s parser allows brackets in `F(a)`.)
   sentence = parseAndDecorateIfNecessary("#{name}=#{name}")
   return sentence.termlist[0]
@@ -1095,7 +1093,7 @@ _permutations = (list) ->
     
   result = []
   for i in [0..(list.length-1)]
-    copy = _.clone(list)
+    copy = list.slice()
     # Cut one element from list
     head = copy.splice(i, 1)
     # Permute rest of list

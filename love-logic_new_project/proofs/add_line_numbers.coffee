@@ -6,8 +6,6 @@
 # It ignores everything other than `item.type in ['block','line'], so
 # introducing comments and dividers later will be fine.
 
-_ = require 'lodash'
-
 # Identifies a number:
 #   ^           --- match from the start of input
 #   ([|\s])*    --- there may be |s and whitespace
@@ -74,13 +72,13 @@ to = (block, o) ->
       return undefined if block.content.length is 0
       
       firstLine = block.content[0]
-      lastLine = _.last block.content
+      lastLine = block.content.slice(-1)[0]
       
       # A block that isn't yet closed finishes with a block.
       # We will count to the end of that block
       while lastLine.type is 'block'
         subBlock = lastLine
-        lastLine = _.last subBlock.content
+        lastLine = subBlock.content.slice(-1)[0]
       
       # We won't label a block if for some reason its first or last line 
       # didn't get a number.

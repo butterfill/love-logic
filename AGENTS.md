@@ -74,6 +74,10 @@ A sentence, proof or tree proof can be given a dialect when it is parsed (`{dial
 
 The current dialect is global. In code which works with a sentence or proof, do not use it directly: use `line.getDialect()` or `block.getDialect()`, and pass `dialect` on to `fol._decorate`. Tests which set the current dialect must restore it.
 
+## Dependencies
+
+The package has none: the build fails if anything from `node_modules` is bundled. Tests and scripts may use development dependencies such as lodash. The browser bundle is not given polyfills, so avoid recent additions to JavaScript’s built-in methods (such as `.at`).
+
 ## CoffeeScript
 
 Assigning to a variable in a function overwrites a variable of the same name at the top of the file, including imported modules. This caused a serious bug: a local `rule = ...` replaced the module `rule`. Check the names at the top of the file before naming a variable.

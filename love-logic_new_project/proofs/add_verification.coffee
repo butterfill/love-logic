@@ -1,6 +1,5 @@
 # Verification runs after numbering, justifications, sentences and status (proof.coffee).
 # This module checks visibility and selects candidate rules. rule.coffee matches them.
-_ = require 'lodash'
 util = require '../util'
 rule = require './rule'
 
@@ -306,8 +305,8 @@ checkItAccordsWithTheRules = (line, theRules) ->
         return false
 
   # A leaf is one rule or a list of alternatives. Only the side may be omitted.
-  if ruleMap.type is 'rule' or _.isArray(ruleMap)
-    return checkLineAccordsWithOneOfTheseRules(line, _.castArray(ruleMap))
+  if ruleMap.type is 'rule' or Array.isArray(ruleMap)
+    return checkLineAccordsWithOneOfTheseRules(line, [].concat(ruleMap))
   unless intronation
     line.status.addMessage "you only partially specified the rule: `#{connective}` needs something extra (intro? elim?)."
     return false

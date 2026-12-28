@@ -23,4 +23,4 @@ A world has:
 
 Evaluation short-circuits. It throws if it reaches a name with no referent or a free variable.
 
-Use simple IDs for domain elements when possible. The same comparison applies to identity, membership in the domain and the entries of predicate tuples. Arrays and plain records compare by content, ignoring symbol keys. A Node Buffer compares like a Uint8Array. Two distinct JavaScript maps or sets represent different objects even when they have identical entries.
+Use simple IDs for domain elements when possible. The same comparison applies to identity, membership in the domain and the entries of predicate tuples. Arrays, records and dates compare by content. Anything else, such as a map or a function, is the same only as itself.
