@@ -13,13 +13,32 @@ evaluate = (sentenceText, world) ->
 # Identity, domain membership and predicate tuples use the same equality.
 # Lodash 4 compares several more kinds of object by contents than Lodash 3 did.
 # Keep those distinct, even inside a tuple or record.
+# Lodash 3 compared only enumerable string keys on records. Project the
+# graph only when symbol keys occur, retaining cycles and prototypes.
+stringKeysOnly = (value, seen=new WeakMap()) ->
+  return value unless _.isArray(value) or Object::toString.call(value) is '[object Object]'
+  return seen.get(value) if seen.has(value)
+  copy = if _.isArray(value) then new Array(value.length) else Object.create(Object.getPrototypeOf(value))
+  seen.set(value, copy)
+  for own key, part of value
+    Object.defineProperty(copy, key, {value:stringKeysOnly(part, seen), enumerable:true})
+  return copy
+
 compareObjects = (a, b) ->
   return true if a is b
-  return undefined unless _.isObjectLike(a)
+  return undefined unless _.isObjectLike(a) and _.isObjectLike(b)
   switch Object::toString.call(a)
     when '[object Map]', '[object Set]', '[object ArrayBuffer]', '[object DataView]' then return false
     when '[object BigInt64Array]', '[object BigUint64Array]', '[object Symbol]'
       return false
+    when '[object Uint8Array]'
+      # A Node Buffer and a Uint8Array with the same bytes compared equal.
+      if Object::toString.call(b) is '[object Uint8Array]'
+        return a.length is b.length and a.every((byte, i) -> byte is b[i])
+    when '[object Object]'
+      if Object.getOwnPropertySymbols(a).length or Object.getOwnPropertySymbols(b).length
+        return false unless Object::toString.call(b) is '[object Object]'
+        return sameValue(stringKeysOnly(a), stringKeysOnly(b))
     when '[object Date]'
       return false if _.isNaN(+a)
   return undefined # Use the ordinary deep comparison.
