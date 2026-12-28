@@ -4,13 +4,13 @@ The active code is in `love-logic_new_project/`, published as `@butterfill/awfol
 
 If you want to use the package rather than change it, read `love-logic_new_project/README-awfol-library-AGENTS.md` instead.
 
-Run commands from `love-logic_new_project/`. `npm test` takes a few seconds; `npm run test:all` is what GitHub Actions runs. See `docs/testing.md` there before adding tests.
+Run commands from `love-logic_new_project/`. `npm test` takes a few seconds; `npm run test:all` is what GitHub Actions runs. See `docs/testing.md` there before adding tests, and for how to compare two builds on the same inputs before a refactor.
 
 ## Do not change which proofs are accepted
 
 Whether a proof is accepted, and which sentences can be parsed, may only change with the maintainer's agreement. This holds even where the code differs from a textbook: differences may be deliberate, or may need discussing with lecturers. If you find one, report it with an example proof.
 
-Do not remove anything from the public API because it looks unused here: applications use it (see `test-package/public-api.test.mjs`). If you change what a function accepts or returns, update `types/index.d.ts` and `test-package/usage.test.mjs`.
+Do not remove anything from the public API because it looks unused here: applications use it. (`tree` was once left out of the package for this reason.) Use `types/index.d.ts` for the supported API and the package guide for what each verdict establishes. Preserve the bare tree format, stored sentence syntax, verification results and diagnostic text. The export checks in `test-package/public-api.test.mjs` cover names, not all behavior. If you change what a function accepts or returns, update `types/index.d.ts` and `test-package/usage.test.mjs`.
 
 ## Expressions
 
@@ -60,7 +60,7 @@ If the layout or numbering is wrong, `proof.parse` returns a message instead of 
 
 `rule.match` relies on the earlier steps. It does not look at which rule was named, nor whether lines can be cited. It returns the matches, and any messages for the user, without changing the line: keep it that way. (`rule.check` calls `rule.match` and records the results.) When a rule is used successfully, it is added with the matches to `line.rulesChecked`, which the rules for trees use.
 
-Tree proofs need more than checking every line: use `verify` from `proofs/tree_proof.coffee`.
+`{treeProof:true}` only allows duplicate labels. `proof.verify()` always defaults to natural deduction. For trees, `proofs/tree_proof.coffee` converts nodes to numbered text and calls the parsed root’s `verifyTree()` in `add_verification`. That checks lines with tree rules, then branch structure, splits and ticks. A correct partial tree can still have unfinished branches.
 
 ### Rules
 

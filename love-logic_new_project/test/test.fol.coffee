@@ -13,7 +13,8 @@ describe "`fol`", ->
     it "keeps the current dialect if asked for one that does not exist", ->
       previous = fol.getCurrentDialectNameAndVersion()
       expect(-> fol.setDialect('nonesuch')).to.throw(/unknown dialect/)
-      expect(-> fol.setDialect('teller', 'nonesuch')).to.throw(/unknown version/)
+      for version in ['nonesuch', 'constructor']
+        expect(-> fol.setDialect('teller', version)).to.throw(/unknown version/)
       expect(fol.getCurrentDialectNameAndVersion()).to.deep.equal(previous)
 
   describe "`_decorate`", ->

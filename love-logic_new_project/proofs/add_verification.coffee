@@ -1,129 +1,46 @@
-# Verify whether a proof is correct.  The main use 
-# is like `addVerification.to proof`.
-#
-# This module assumes that `add_line_numbers`, `add_sentences`,
-# `add_justification` and `add_status` have all already applied to `proof`.
-#
-#
-# Terminology:
-#    a 'block' is a subproof.
-#
-# This module links `add_justification` (which is about
-# parsing justification and attaching it to the proof), `add_line_numbers`
-# (which is about identifying how the proof writer names lines) and 
-# `rule` (which is for describing rules of proof).
-#
-# In adding verification, this module also this that the cited lines 
-# and blocks exist and can be cited from the line they are cited from.  
-# (It makes sense to do this here rather than in `rule` because the
-# check doesn't depend on which rule is used.)
-#
-# Note that all sets of rules of proofs must register themselves by
-# being imported either here or before they are first used
-#
- 
+# Verification runs after numbering, justifications, sentences and status (proof.coffee).
+# This module checks visibility and selects candidate rules. rule.coffee matches them.
 _ = require 'lodash'
-
 util = require '../util'
-
-blockParser = require './block_parser'
-addLineNumbers = require './add_line_numbers'
-addJustification = require './add_justification'
-addSentences = require './add_sentences'
-addStatus = require './add_status'
-
 rule = require './rule'
 
-# theRules = (require './fitch_rules').rules
-# IMPORT TO MAKE SURE THAT THE RULES ARE REGISTERED
+# Loading each file registers its rules with the dialect manager.
 require './fitch_rules'
 require './teller_rules'
 require './forallx_rules'
 require './logicbook_rules'
 require './logicbook_tree_rules'
 
-# This is only used for testing (so that `verifyLine` can take text).
-_parseProof = (proofText) ->
-  block = blockParser.parse proofText
-  addLineNumbers.to block
-  addJustification.to block
-  addSentences.to block
-  addStatus.to block
-  return block
-
-
-# Add a `verify` method to each line and block of `proof`.
-# (This is the only method you are likely to need.)
-# TODO: add verifyNaturalDeduction and check that the first line of a
-#   subproof has no justification other than premise 
-#   (i.e. `.justification.rule.connective` is `'premise'`)
-to = (proof) ->
-  walker = 
+# Tree verification also checks the relationship between lines on different branches.
+# Never let missing tree rules fall back to natural deduction.
+exports.to = (proof) ->
+  proof.walk
     visit : (item) ->
-      return undefined unless item?.type?
-      
-      if item.type is 'block' 
-        aBlock = item
-        aBlock.verify = (theRules) ->
-          theRules ?= aBlock.getDialect().getRules()
-          
-          allLinesOk = true
-          verifyABlockWalker = 
-            visit : (item) ->
-              if item.type in ['line', 'close_branch', 'open_branch']
-                result = item.verify(theRules)
-                allLinesOk = allLinesOk and result
-                return undefined # keep walking
-          aBlock.walk verifyABlockWalker
-          return allLinesOk
+      if item.type is 'block'
+        item.verify = (rules) -> verifyBlock(item, rules ? item.getDialect().getRules())
       else
-        # item is a line, blank_line, divider or comment.
-        aLine = item
-        aLine.verify = (theRules) ->
-          theRules ?= aLine.getDialect().getRules()
-          return verifyLine(aLine, proof, theRules)
-        aLine.verifyTree = (theRules) ->
-          theRules ?= aLine.getDialect().getTreeRules()
-          return rejectForLackOfTreeRules(aLine) unless theRules?
-          return verifyLine(aLine, proof, theRules)
-        aLine.canLineBeTicked = () ->
-          return canLineBeTicked(aLine)
+        item.verify = (rules) -> verifyLine(item, rules ? item.getDialect().getRules())
+        item.verifyTree = (rules) -> verifyLine(item, rules ? item.getDialect().getTreeRules(), true)
+        item.canLineBeTicked = () -> canLineBeTicked(item)
       return undefined
 
-  proof.walk walker
-  
-  proof.verifyTree = (theRules) ->
-    theRules ?= proof.getDialect().getTreeRules()
-    unless theRules?
-      proof.walk
-        visit : (item) ->
-          item.verifyTree() if item.type in ['line', 'close_branch', 'open_branch']
-          return undefined # keep walking
-      return false
-    test1 = proof.verify(theRules)
-    return false if test1 is false
-    
+  proof.verifyTree = (rules) ->
+    rules ?= proof.getDialect().getTreeRules()
+    return false unless verifyBlock(proof, rules, true)
     return false if anythingOtherThanABranchOccursAfterABranch(proof)
-    
-    test2 = checkBranchingRules(proof)
-    return false if test2 is false
-    
-    test3 = checkTicksAreCorrect(proof)
-    return false if test3 is false
-    
-    return true
-    
-exports.to = to
+    return false unless checkBranchingRules(proof)
+    return checkTicksAreCorrect(proof)
 
+isProofStep = (item) -> item.type in ['line', 'close_branch', 'open_branch']
 
-# (Without this, `verifyLine` would use the dialect’s natural deduction rules.)
-rejectForLackOfTreeRules = (line) ->
-  line.status.verificationAttempted = true
-  line.status.resetMessages()
-  delete line.rulesChecked
-  line.status.verified = false
-  line.status.addMessage "the current dialect has no rules for tree proofs."
-  return false
+verifyBlock = (block, rules, treeProof=false) ->
+  correct = rules?
+  block.walk
+    visit : (item) ->
+      if isProofStep(item)
+        correct = false unless verifyLine(item, rules, treeProof)
+      return undefined # Check every line even after an error, to collect all messages.
+  return correct
 
 anythingOtherThanABranchOccursAfterABranch = (proof) ->
   branches = proof.getChildren()
@@ -241,53 +158,29 @@ canLineBeTicked = (line) ->
 # for testing only:
 exports.canLineBeTicked = canLineBeTicked
   
-# Verifies whether the line at `lineOrLineNumber` is correct, 
-# returning error messages if not.
-# If `lineOrLineNumber`  is not of `.type` `line`, this function confirms 
-# that the line is correct but adds a message explaning that it has been treated
-# as a blank, divider or whatever.
-# `lineOrLineNumber` is the 1-based linenumber in the proofText (so
-# not the name of the line) or a line object.
-# `proofText` may be a parsed proof (or a string, for testing).
-verifyLine = (lineOrLineNumber, proofText, theRules) ->
-  if _.isString proofText
-    proofText = _parseProof proofText
-  proof = proofText
-
-  if lineOrLineNumber.type?
-    theLine = lineOrLineNumber
-  else
-    lineNumber = lineOrLineNumber
-    theLine = proof.getLine lineNumber
-    if not theLine
-      throw new Error "Could not find line #{lineNumber} in #{proofText}"
-
-  theRules ?= theLine.getDialect().getRules()
-
-  # Avoid re-doing verification. (NB doing this would reuqire 
-  # that proof objects do not change sentences or rules!)
-  # if theLine.status.verificationAttempted
-  #   return theLine.status.verified
-
+verifyLine = (theLine, theRules, treeProof=false) ->
   theLine.status.verificationAttempted = true
-  # Forget the results of any earlier attempt to verify this line
-  # (otherwise verifying a proof twice would duplicate the messages).
   theLine.status.resetMessages()
   delete theLine.rulesChecked
-  
-  # Blank lines, comments, dividers are fine; we don't need to check those.
-  # (Here we assume that the only thing we do check are things of `.type` `line`.)
-  if theLine.type not in ['line', 'close_branch', 'open_branch']
+  theLine.status.verified = false
+
+  if treeProof and not theRules?
+    theLine.status.addMessage "the current dialect has no rules for tree proofs."
+    return false
+
+  unless isProofStep(theLine)
     theLine.status.verified = true
     theLine.status.addMessage("(This is a #{theLine.type.replace(/_/g,' ')})")
     return true
-  
-  
+
+  unless theRules?
+    theLine.status.addMessage "the current dialect has no rules for natural deduction."
+    return false
+
   # We can't go on if there are errors, nor if justification is missing.
   if theLine.sentenceErrors? or 
       theLine.justificationErrors? or
       not theLine.justification?
-    theLine.status.verified = false
     return false 
   
   # From here on, we have a justification and no sentence errors.
@@ -298,7 +191,6 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
       fv = theLine.sentence.getFreeVariableNames()
       if fv.length isnt 0
         theLine.status.addMessage "the sentence ‘#{theLine.sentence}’ contains free variables (#{fv.join(' and ')}). All variables must be bound by a quantifier."
-        theLine.status.verified = false
         return false
     
     sentence = theLine.sentence
@@ -308,7 +200,6 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
       if aBox?
         unless theLine.isPremise()
           theLine.status.addMessage "you can only use the box (‘#{aBox}’) in the premise of a subproof."
-          theLine.status.verified = false
           return false 
 
     if theRules.generalRequirements.boxMustBeNewName
@@ -317,7 +208,6 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
         test = rule.doesALineAboveContainThisName(theName, theLine)
         if test isnt false
           theLine.status.addMessage("'#{theName}' must be a new name (although it may appear below, and within a closed subproof above)")
-          theLine.status.verified = false
           return false
       
     
@@ -326,13 +216,9 @@ verifyLine = (lineOrLineNumber, proofText, theRules) ->
   if areLinesCitedOk isnt true
     errorMessage = areLinesCitedOk
     theLine.status.addMessage errorMessage
-    theLine.status.verified = false
     return false
   
-  result = checkItAccordsWithTheRules theLine, theRules
-  return result
-
-exports._line = verifyLine   #for testing only
+  return checkItAccordsWithTheRules theLine, theRules
 
 # This function checks that the lines cited are (i) visible to `line`
 # and (ii) contain correct sentences of awFOL.
@@ -382,7 +268,6 @@ checkLineAccordsWithOneOfTheseRules = (line, rules) ->
     errorMessages.push(result.messages.reverse()...)
     
   # None of the rules matched.
-  line.status.verified = false
   if errorMessages.length is 1
     line.status.addMessage(errorMessages[0])
   if errorMessages.length > 1
@@ -406,65 +291,27 @@ checkItAccordsWithTheRules = (line, theRules) ->
 
   if not ruleMap?
     line.status.addMessage("the rule you specified, `#{connective} #{intronation or ''} #{side or ''}` does not exist (or, if it does, you are not allowed to use it in this proof).".replace /\s\s+/g,'')
-    line.status.verified = false 
     return false
   
-  if not intronation
-    # We need to check the rule specified is complete.
-    if ruleMap.type is 'rule'
-      # Yes, the rule specified is complete.
-      aRule = ruleMap
-      return checkLineAccordsWithOneOfTheseRules(line, [aRule])
-    if _.isArray(ruleMap)
-      rules = ruleMap
-      return checkLineAccordsWithOneOfTheseRules(line, rules)
-    # The rule specified is incomplete.
-    line.status.addMessage "you only partially specified the rule: `#{connective}` needs something extra (intro? elim?)."
-    line.status.verified = false 
-    return false
-  
-  # From here on, we know that `intronation` is specified.
-  
-  ruleMap = ruleMap[intronation]
-  if not ruleMap?
-    line.status.addMessage "you specified the rule #{connective} *#{intronation}* but there is no ‘#{intronation}’ version of the rule for #{connective} (or, if there is, you are not allowed to use it in this proof)."
-    line.status.verified = false
-    return false
-  
-  if not side
-    # Now there are two cases.  The simple case is where the rule specification
-    # doesn't involve left or right either.  
-    if ruleMap.type is 'rule'
-      aRule = ruleMap
-      return checkLineAccordsWithOneOfTheseRules(line, [aRule])
-    if _.isArray(ruleMap)
-      rules = ruleMap
-      return checkLineAccordsWithOneOfTheseRules(line, rules)
-      
-    # There are left and right rules.
-    # In this case, at least one of the 'left' and 'right'
-    # requirements must be met.
-    rules = []
-    if ruleMap.left?.type is 'rule'
-      rules.push(ruleMap.left)
-    if _.isArray(ruleMap.left)
-      (rules.push(r) for r in ruleMap.left)
-    if ruleMap.right?.type is 'rule'
-      rules.push(ruleMap.right)
-    if _.isArray(ruleMap.right)
-      (rules.push(r) for r in ruleMap.right)
-    return checkLineAccordsWithOneOfTheseRules(line, rules)
-  
-  # From here on, we know that `side` is specified.
-  
-  # Preliminary check : if `side` is specified, there must be a corresponding rule.
-  if not ruleMap[side]?
-    line.status.addMessage "you specified the rule #{connective} #{intronation} *#{side}* but there is no ‘#{side}’ version of  #{connective} #{intronation} (or, if there is, you are not allowed to use it in this proof)."
-    line.status.verified = false
-    return false
-  
-  rules = ruleMap[side]
-  unless _.isArray(rules)
-    rules = [rules]
-  return checkLineAccordsWithOneOfTheseRules(line, rules)
+  if intronation
+    ruleMap = ruleMap[intronation]
+    unless ruleMap?
+      line.status.addMessage "you specified the rule #{connective} *#{intronation}* but there is no ‘#{intronation}’ version of the rule for #{connective} (or, if there is, you are not allowed to use it in this proof)."
+      return false
 
+    if side
+      ruleMap = ruleMap[side]
+      unless ruleMap?
+        line.status.addMessage "you specified the rule #{connective} #{intronation} *#{side}* but there is no ‘#{side}’ version of  #{connective} #{intronation} (or, if there is, you are not allowed to use it in this proof)."
+        return false
+
+  # A leaf is one rule or a list of alternatives. Only the side may be omitted.
+  if ruleMap.type is 'rule' or _.isArray(ruleMap)
+    return checkLineAccordsWithOneOfTheseRules(line, _.castArray(ruleMap))
+  unless intronation
+    line.status.addMessage "you only partially specified the rule: `#{connective}` needs something extra (intro? elim?)."
+    return false
+
+  # Try left first: order determines which match is recorded and how errors are reported.
+  rules = [].concat(ruleMap.left ? [], ruleMap.right ? [])
+  return checkLineAccordsWithOneOfTheseRules(line, rules)

@@ -61,18 +61,18 @@ class Dialect
   getRules : () -> ruleSets[@rulesName]
   getTreeRules : () -> ruleSets[@treeRulesName]
 
-# `name` can also be an object with a `name` and perhaps a `version`, such as a `Dialect`.
+# `name` can also be an object with a `name` and a `version`, such as a `Dialect`.
 # `version` is optional.
 createDialect = (name, version) ->
-  if name.version?
+  if name?.version?
     version = name.version
     name = name.name
   allVersions = dialects[name]?.versions
   throw new Error "unknown dialect ‘#{name}’" unless allVersions?
   unless version?
     version = Math.max(_.keys(allVersions)...)
+  throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless Object::hasOwnProperty.call(allVersions, version)
   d = allVersions[version]
-  throw new Error "unknown version ‘#{version}’ of dialect ‘#{name}’" unless d?
   return new Dialect({
     name, version, symbolsName:d.symbols, parserName:d.parser, rulesName:d.rules, treeRulesName:d.treeRules
   })
@@ -97,6 +97,7 @@ exports.getCurrentDialectNameAndVersion = () ->
   return {name:currentDialect.name, version:currentDialect.version}
 exports.getTextbookForDialect = (name) ->
   name ?= currentDialect.name
+  throw new Error "unknown dialect ‘#{name}’" unless Object::hasOwnProperty.call(dialects, name)
   return dialects[name].textbook
 exports.getAllDialectNamesAndDescriptions = () ->
   dialectNames = _.keys(dialects)
@@ -116,7 +117,7 @@ exports.setSymbols = (name) -> modifyCurrentDialect {symbolsName:name}
 exports.getSymbols = (name) ->
   unless name?
     return currentDialect.getSymbols()
-  return symbols[name]
+  return symbols[name] if Object::hasOwnProperty.call(symbols, name)
 exports.getSymbolsName = () -> currentDialect.symbolsName
 
 parsers = 

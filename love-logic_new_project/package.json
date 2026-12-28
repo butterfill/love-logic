@@ -26,7 +26,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README-awfol-library-AGENTS.md",
+    "docs/tree_proofs.md"
   ],
   "author": "",
   "license": "ISC",

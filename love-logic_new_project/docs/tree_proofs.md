@@ -32,7 +32,9 @@ console.log "correct: #{isCorrect}"  #=> correct: true
 console.log "closed: #{root.areAllBranchesClosed()}"  #=> closed: true
 ```
 
-`X` marks a branch closed; `O` marks it open. Line numbers are added automatically: the lines of a branch are numbered from the end of the longest branch alongside its parent.
+`X` marks a branch closed; `O` marks it open. The branch queries inspect these markers independently of verification. A lone premise can verify while the tree is unfinished. An incorrectly placed `X` can give `areAllBranchesClosed() === true` even though verification fails. Require both checks for a closed tableau.
+
+Line numbers are added automatically: the lines of a branch are numbered from the end of the longest branch alongside its parent.
 
 ## Store and restore
 

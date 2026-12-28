@@ -1,11 +1,5 @@
-# TODO: this combines tests for the `verify` module 
-# with tests for `fitch_rules`.
-#
-#
-
 _ = require 'lodash'
 
-util = require 'util'
 
 chai = require('chai')
 assert = chai.assert
@@ -14,12 +8,7 @@ expect = chai.expect
 fol = require '../../parser/awFOL'
 util = require '../../util'
 
-bp = require '../block_parser'
-ln = require '../add_line_numbers'
-addJustification = require '../add_justification'
-addSentences = require '../add_sentences'
-addStatus = require '../add_status'
-
+proofApi = require '../proof'
 verify = require '../add_verification'
 
 PRF1 = '''
@@ -27,13 +16,14 @@ PRF1 = '''
 2. A and B  // duff justification
 '''
 
-_parse = (proofText) ->
-  block = bp.parse proofText
-  ln.to block
-  addJustification.to block
-  addSentences.to block
-  addStatus.to block
-  return block
+_parse = (text) ->
+  parsed = proofApi.parse(text)
+  throw new Error(parsed) if _.isString(parsed)
+  return parsed
+
+verifyLine = (number, proof) ->
+  proof = _parse(proof) if _.isString(proof)
+  return proof.getLine(number).verify()
 
 describe "the verify module:", ->
   describe "`.getPremises` (added to blocks in proof)", ->
@@ -298,30 +288,30 @@ describe "the verify module:", ->
         expect(verify._linesCitedAreOk(aLine)).to.be.true
       
   
-  describe "`verifyLine` (aka `_line`)", ->
+  describe "`line.verify`", ->
     it "refuses to verify when a line has a syntax error", ->
       proofText = 'hello\nbye'
       proof = _parse proofText
       line = proof.getLine(1)
-      result = verify._line line, PRF1
+      result = line.verify()
       expect(result).to.be.false
 
     it "refuses to verify when a line has faulty justification", ->
-      result = verify._line 2, PRF1
+      result = verifyLine 2, PRF1
       expect(result).to.be.false
     it "refuses to verify when a line has no justification", ->
       proof = _parse '''
         1. A      // premise
         2. A and B  
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
     it "refuses to verify when a line has blank justification", ->
       proof = '''
         1. A          // premise
         2. A and B    //   
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "tells you when you incorrectly cite a line from a closed block", ->
@@ -332,7 +322,7 @@ describe "the verify module:", ->
         |  4. A
         5. A // and elim 3.
       '''
-      result = verify._line 5, proof
+      result = verifyLine 5, proof
       expect(result).to.be.false
       # console.log "result.message = #{result.message}"
       
@@ -341,7 +331,7 @@ describe "the verify module:", ->
         1. A and B    // premise
         2. A        // and elim
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       #console.log "result.message = #{result.message}"
       expect(result).to.be.false
       
@@ -352,7 +342,7 @@ describe "the verify module:", ->
         |  3. A and B
         4. A          // and elim 2-3.
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       #console.log "result.message = #{result.message}"
       expect(result).to.be.false
 
@@ -364,7 +354,7 @@ describe "the verify module:", ->
         |  4. 
         5. A and B // and elim 3.
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
       # console.log "result.message = #{result.message}"
       
@@ -373,7 +363,7 @@ describe "the verify module:", ->
         1. hello    // premise
         2. A        // and elim 5
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
       # console.log "result.message = #{result.message}"
       
@@ -386,7 +376,7 @@ describe "the verify module:", ->
         5.    B
         6.    C       // or elim 1, 2-3, 4-5
       '''
-      result = verify._line 6, proof
+      result = verifyLine 6, proof
       expect(result).to.be.false
 
 
@@ -400,7 +390,7 @@ describe "the verify module:", ->
         5.    contradiction           // contradiction intro 2,4
         6. contradiction              // exists elim 1, 3-5
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.true
     it "lets spots incorrect use of exists elim", ->
       proof = '''
@@ -411,7 +401,7 @@ describe "the verify module:", ->
         5.    contradiction           // contradiction intro 2,4
         6. contradiction              // exists elim 1, 3-5
       '''
-      result = verify._line 6, proof
+      result = verifyLine 6, proof
       expect(result).to.be.false
 
     it "lets you use and reit to get from `[a] F(a)` to `F(a)`", ->
@@ -423,7 +413,7 @@ describe "the verify module:", ->
         5.    contradiction           // contradiction intro 2,4
         6. contradiction              // exists elim 1, 3-5
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.true
       # NB: this proof isn’t correct because [a] appears as a premise;
       # line 6 will therefore fail verification.
@@ -440,9 +430,8 @@ describe "the verify module:", ->
         | | exists x Loves(x,a)			// exists elim 1, 5-7
         | ∀y ∃x Loves(x,y) 					// all intro 3-8
       '''
-      verify.to proof
       line = proof.getLine(5)
-      result = verify._line line, proof
+      result = line.verify()
       console.log line.status.getMessage()
       expect(line.status.getMessage().search('undefined')).to.equal(-1)
       expect( proof.verify() ).to.be.true
@@ -454,7 +443,7 @@ describe "the verify module:", ->
         1. A          // premise
         2. A          // reit 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       console.log "result.message = #{result.message}" if result.verified is false
       expect(result).to.be.true
 
@@ -463,7 +452,7 @@ describe "the verify module:", ->
         1. B          // premise
         2. A          // reit 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       # console.log "result.message = #{result.message}"
       expect(result).to.be.false
 
@@ -474,7 +463,7 @@ describe "the verify module:", ->
         1. A and B    // premise
         2. A          // and elim left 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
       
     it "identifies incorrect use of and elim left", ->
@@ -482,7 +471,7 @@ describe "the verify module:", ->
         1. A and B     // premise
         2. B          // and elim left 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "verifies correct use of and elim right", ->
@@ -490,7 +479,7 @@ describe "the verify module:", ->
         1. A and B    // premise
         2. B          // and elim right 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
       
     it "identifies incorrect use of and elim right", ->
@@ -498,7 +487,7 @@ describe "the verify module:", ->
         1. A and B     // premise
         2. A          // and elim  right 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "verifies correct use of and elim ", ->
@@ -506,7 +495,7 @@ describe "the verify module:", ->
         1. A and B     // premise
         2. A          // and elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
       
     it "identifies incorrect use of and elim ", ->
@@ -514,7 +503,7 @@ describe "the verify module:", ->
         1. A or B     // premise
         2. A          // and elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
       
     it "identifies incorrect use of and elim (wrong conjuncts)", ->
@@ -522,7 +511,7 @@ describe "the verify module:", ->
         1. A and B     // premise
         2. C          // and elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "verifies correct use of `and intro` ", ->
@@ -531,7 +520,7 @@ describe "the verify module:", ->
         2. B
         3. A and B     // and intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
 
     it "verifies correct use of and intro for A and A citing the same line twice", ->
@@ -540,7 +529,7 @@ describe "the verify module:", ->
         2. B
         3. A and A     // and intro 1,1
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
 
     it "identifies incorrect use of and intro (wrong connective)", ->
@@ -549,7 +538,7 @@ describe "the verify module:", ->
         2. B          // premise
         3. A or B     // and intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.false
       
     it "identifies incorrect use of and intro (wrong lines cited)", ->
@@ -558,7 +547,7 @@ describe "the verify module:", ->
         2. C            // premise
         3. A or B       // and intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.false
 
 
@@ -568,7 +557,7 @@ describe "the verify module:", ->
         1. F(a)           // premise
         2. exists x F(x)  // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       #console.log "result.message = #{result.message}"
       expect(result).to.be.true
 
@@ -577,7 +566,7 @@ describe "the verify module:", ->
         1. F(a) and all y F(a,y)              // premise
         2. exists x (F(x) and all y F(x,y))   // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       #console.log "result.message = #{result.message}"
       expect(result).to.be.true
 
@@ -586,7 +575,7 @@ describe "the verify module:", ->
         1. F(a) and all y F(a,y)              // premise
         2. exists x (F(x) and all y F(y,x))   // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       #console.log "result.message = #{result.message}"
       expect(result).to.be.false
 
@@ -595,7 +584,7 @@ describe "the verify module:", ->
         1. F(a) and G(a)  // premise
         2. exists x F(x)  // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "spots mistaken use of exists intro (wrong conclusion)", ->
@@ -603,7 +592,7 @@ describe "the verify module:", ->
         1. F(a)           // premise
         2. exists x G(x)  // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "spots mistaken use of exists intro (wrong quantifier)", ->
@@ -611,7 +600,7 @@ describe "the verify module:", ->
         1. F(a)           // premise
         2. some x G(x)  // exists intro 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
 
     it "verifies correct use of exists elim", ->
@@ -621,7 +610,7 @@ describe "the verify module:", ->
         3.    contradiction   //
         4. contradiction      // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.true
 
     it "verifies correct use of exists elim (more complex example)", ->
@@ -631,7 +620,7 @@ describe "the verify module:", ->
         3.    contradiction               //
         4. contradiction                  // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.true
 
     it "does not verify use of exists elim when box is missing", ->
@@ -641,7 +630,7 @@ describe "the verify module:", ->
         3.    contradiction //
         4. contradiction    // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
     it "does not verify use of exists elim when box contains a wrong letter", ->
@@ -651,7 +640,7 @@ describe "the verify module:", ->
         3.    contradiction //
         4. contradiction    // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
     it "spots mistaken use of exists elim where the conclusion doesn't match the conclusion of the subproof", ->
@@ -661,7 +650,7 @@ describe "the verify module:", ->
         3.    F(a)          // reit 2
         4. contradiction    // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
     it "spots mistaken use of exists elim where subproof premise doesn't match the existential statement", ->
@@ -671,7 +660,7 @@ describe "the verify module:", ->
         3.    F(a)              // reit 2
         4. contradiction        // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
     it "spots mistaken use of exists elim where the new name is in the conclusion", ->
@@ -681,7 +670,7 @@ describe "the verify module:", ->
         3.    F(a)          // reit 2
         4. F(a)             // exists elim 1, 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
 
@@ -691,14 +680,14 @@ describe "the verify module:", ->
         1. not not A    // premise
         2. A            // not elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
     it "spots an incorrect use of not elim", ->
       proof = '''
         1. not not B    // premise
         2. A            // not elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
     it "verifies correct use of not intro", ->
       proof = '''
@@ -708,7 +697,7 @@ describe "the verify module:", ->
         4. | | contradiction  // contradiction intro 1,2
         5. | not A            // not intro 2-4
       '''
-      result = verify._line 5, proof
+      result = verifyLine 5, proof
       expect(result).to.be.true
     it "spots an correct use of not intro", ->
       proof = '''
@@ -718,7 +707,7 @@ describe "the verify module:", ->
         2. | | B              // contradiction intro 1,2
         3. | not A            // not intro 1-2
       '''
-      result = verify._line 5, proof
+      result = verifyLine 5, proof
       expect(result).to.be.false
 
   describe "proofs with the rules for not", ->
@@ -727,14 +716,14 @@ describe "the verify module:", ->
         1. contradiction    // premise
         2. A            // contradiction elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
     it "spots incorrect use of contradiction elim", ->
       proof = '''
         1. A          // premise
         2. A            // contradiction elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
     it "verifies correct use of contradiction intro", ->
       proof = '''
@@ -742,7 +731,7 @@ describe "the verify module:", ->
         2. not A          // premise
         3. contradiction  // contradiction intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "verifies correct use of contradiction intro (not first)", ->
       proof = '''
@@ -750,7 +739,7 @@ describe "the verify module:", ->
         2. A          // premise
         3. contradiction  // contradiction intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "verifies correct use of contradiction intro (tricky case, not first)", ->
       # This test fails while `rule`'s methods for checking do not 
@@ -760,7 +749,7 @@ describe "the verify module:", ->
         2. not not A          // premise
         3. contradiction  // contradiction intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "spots mistake in use of contradiction intro (tricky case, not first)", ->
       # This test fails while `rule`'s methods for checking do not 
@@ -770,7 +759,7 @@ describe "the verify module:", ->
         2. not not B          // premise
         3. contradiction  // contradiction intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.false
     it "verifies correct use of contradiction intro (tricky case, not first)", ->
       # This test could fail if `rule`'s methods for checking did not 
@@ -780,14 +769,14 @@ describe "the verify module:", ->
         2. not A          // premise
         3. contradiction  // contradiction intro 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "detects dodgy use of contradiction intro (tricky case)", ->
       proof = '''
         1. not not A          // premise
         2. contradiction      // contradiction intro 1,1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
       
       
@@ -798,7 +787,7 @@ describe "the verify module:", ->
         2. A arrow B        // premise
         3. B                // arrow elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log result.message if not result.verified
       expect(result).to.be.true
     it "detects mistaken use arrow elim (right to left)", ->
@@ -807,7 +796,7 @@ describe "the verify module:", ->
         2. A arrow B           // premise
         3. A                // arrow elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log result.message if not result.verified
       expect(result).to.be.false
     it "verifies correct use of arrow intro", ->
@@ -819,7 +808,7 @@ describe "the verify module:", ->
         5. | C  
         6. | A arrow false        // arrow intro 2-4
       '''
-      result = verify._line 6, proof
+      result = verifyLine 6, proof
       console.log result.message if not result.verified
       expect(result).to.be.true
     it "spots incorrect use of arrow intro", ->
@@ -831,7 +820,7 @@ describe "the verify module:", ->
         5. | C          
         6. | A arrow B        // arrow intro 2-4
       '''
-      result = verify._line 6, proof
+      result = verifyLine 6, proof
       console.log result.message if not result.verified
       expect(result).to.be.false
     
@@ -843,7 +832,7 @@ describe "the verify module:", ->
         2. A ↔ B           // premise
         3. B                // ↔ elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log result.message if not result.verified
       expect(result).to.be.true
     it "verifies correct use double_arrow elim (right to left)", ->
@@ -852,7 +841,7 @@ describe "the verify module:", ->
         2. A ↔ B           // premise
         3. A                // ↔ elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log result.message if not result.verified
       expect(result).to.be.true
     it "detects incorrect use double_arrow elim (wrong conclusion)", ->
@@ -861,7 +850,7 @@ describe "the verify module:", ->
         2. A ↔ B           // premise
         3. B                // ↔ elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log "\t#{result.message}" if not result.verified
       expect(result).to.be.false
     it "detects incorrect use double_arrow elim (wrong arrow) ", ->
@@ -870,7 +859,7 @@ describe "the verify module:", ->
         2. B ↔ B           // premise
         3. A                // ↔ elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log "\t#{result.message}" if not result.verified
       expect(result).to.be.false
     it "detects incorrect use double_arrow elim (wrong arrow) ", ->
@@ -879,13 +868,13 @@ describe "the verify module:", ->
         2. A ↔ B           // premise
         3. A                // ↔ elim 2,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log "\t#{result.message}" if not result.verified
       expect(result).to.be.false
       
     it "verifies correct use of double_arrow intro", ->
       # This example also illustrates flexibility with line
-      # numbering (naming); note that `.getLine` and `verify._line`
+      # numbering (naming); note that `.getLine` and `verifyLine`
       # want the (1-based) number of the line in file, not the 
       # name given to the line by the proof writer.
       proof = '''
@@ -899,7 +888,7 @@ describe "the verify module:", ->
         5. | | A
         6. | A ↔ false        // ↔ intro 2-3, 4-5
       '''
-      result = verify._line 9, proof
+      result = verifyLine 9, proof
       console.log result.message if not result.verified
       expect(result).to.be.true
       
@@ -914,7 +903,7 @@ describe "the verify module:", ->
         5. | | false             
         6. | A ↔ false        // ↔ intro 2-5, 3-4
       '''
-      result = verify._line 8, proof
+      result = verifyLine 8, proof
       console.log result.message if not result.verified
       expect(result).to.be.false
     it "spots incorrect use of double_arrow intro, v2", ->
@@ -926,7 +915,7 @@ describe "the verify module:", ->
         5. | C  
         6. | A ↔ false        // ↔ intro 2-4, 2-4
       '''
-      result = verify._line 6, proof
+      result = verifyLine 6, proof
       console.log result.message if not result.verified
       expect(result).to.be.false
     
@@ -935,13 +924,13 @@ describe "the verify module:", ->
       proof = '''
         1. b=b              // identity intro
       '''
-      result = verify._line 1, proof
+      result = verifyLine 1, proof
       expect(result).to.be.true
     it "detects incorrect use of =intro", ->
       proof = '''
         1. b=c              // identity intro
       '''
-      result = verify._line 1, proof
+      result = verifyLine 1, proof
       expect(result).to.be.false
     it "confirms correct use of =elim", ->
       proof = '''
@@ -949,7 +938,7 @@ describe "the verify module:", ->
         2. F(a)
         3. F(b)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "confirms correct use of =elim (right to left)", ->
       proof = '''
@@ -957,7 +946,7 @@ describe "the verify module:", ->
         2. F(b)
         3. F(a)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "detects incorrect use of =elim", ->
       proof = '''
@@ -965,7 +954,7 @@ describe "the verify module:", ->
         2. G(a)
         3. F(c)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       console.log(result.message)
       expect(result).to.be.false
     it "confirms correct use of =elim (reverse lines)", ->
@@ -974,7 +963,7 @@ describe "the verify module:", ->
         2. a=b              
         3. F(a)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "confirms correct use of =elim (complex example)", ->
       proof = '''
@@ -984,7 +973,7 @@ describe "the verify module:", ->
         4  B
         5  all x (x=a arrow (F(x) and G(x)))         // = elim 1,3
       '''
-      result = verify._line 5, proof
+      result = verifyLine 5, proof
       expect(result).to.be.true
     it "=elim allows not all substitutions to be made", ->
       # test id AF96B036-57DA-11E5-8511-720262EA09BE
@@ -993,7 +982,7 @@ describe "the verify module:", ->
         2  a=b              
         3  F(a) and G(b)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "=elim allows no substitutions to be made", ->
       proof = '''
@@ -1001,7 +990,7 @@ describe "the verify module:", ->
         2  a=b              
         3  F(a)          // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "=elim allows not all substitutions to be made proving a=b therefore b=a", ->
       # test id 69A3AAF2-57DF-11E5-A384-6BFFF2E18425
@@ -1010,7 +999,7 @@ describe "the verify module:", ->
         2  a=a              // = elim              
         3  b=a              // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "=elim allows not all substitutions to be made proving a=b therefore b=a (variation)", ->
       proof = '''
@@ -1018,7 +1007,7 @@ describe "the verify module:", ->
         2  b=b              // = elim              
         3  b=a              // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "=elim allows not all substitutions to be made (multiple clauses)", ->
       # test id 2D900196-57DF-11E5-9F54-6BFFF2E18425
@@ -1027,7 +1016,7 @@ describe "the verify module:", ->
         2  a=b              
         3  F(b) and a=b and (G(a) and H(b))         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     it "=elim weird case (to check `rule` doesn't hang)", ->
       # test id 2518C33E-587C-11E5-B046-B15A631DAC50
@@ -1036,7 +1025,7 @@ describe "the verify module:", ->
         2  a=a              
         3  F(a) and G(a)         // = elim 1,2
       '''
-      result = verify._line 3, proof
+      result = verifyLine 3, proof
       expect(result).to.be.true
     
     
@@ -1046,14 +1035,14 @@ describe "the verify module:", ->
         1. all x F(x)     // premise
         2. F(a)           // universal elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.true
     it "spots a mistake with universal elim (predicate)", ->
       proof = '''
         1. all x F(x)     // premise
         2. G(a)           // universal elim 1
       '''
-      result = verify._line 2, proof
+      result = verifyLine 2, proof
       expect(result).to.be.false
     it "verifies universal intro", ->
       proof = '''
@@ -1062,7 +1051,7 @@ describe "the verify module:", ->
         3.    F(a)          
         4. all x F(x)        // universal intro 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.true
     it "spots a mistake in universal intro", ->
       proof = '''
@@ -1071,7 +1060,7 @@ describe "the verify module:", ->
         3.    F(b)          
         4. all x F(x)        // universal intro 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
     it "does not let you use universal intro when the name you box is not new", ->
       # test id 454092AA-57A4-11E5-9C09-B0C78BD11E5D
@@ -1081,7 +1070,7 @@ describe "the verify module:", ->
         3.    F(a)          
         4. all x F(x)        // universal intro 2-3
       '''
-      result = verify._line 4, proof
+      result = verifyLine 4, proof
       expect(result).to.be.false
 
   describe "verifying premises and assumptions", ->
@@ -1091,7 +1080,7 @@ describe "the verify module:", ->
       proof = '''
         1. A              // assumption
       '''
-      result = verify._line 1, proof
+      result = verifyLine 1, proof
       expect(result).to.be.true
       
 
@@ -1110,7 +1099,7 @@ describe "the verify module:", ->
       '''
       nofLines = proof.split('\n').length
       for n in [1..nofLines]
-        result = verify._line n, proof
+        result = verifyLine n, proof
         expect(result).to.be.true
     it "verifies all lines of a proof with one subproof (using `proof.verify()`)", ->
       proof = _parse '''
@@ -1124,7 +1113,6 @@ describe "the verify module:", ->
         | |  C				// arrow elim 4,7
         | A->C		// arrow intro 5-8
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.true
     it "does not verify all lines of a proof when there are mistakes (using `proof.verify()`)", ->
       proof = _parse '''
@@ -1138,7 +1126,6 @@ describe "the verify module:", ->
         | |  C				// arrow elim 4,7
         | A->C		// arrow intro 5-8
       '''
-      verify.to proof
       expect( proof.verify() ).not.to.be.true
       
     it "verifies all lines of a proof with one subproof (no |)", ->
@@ -1153,7 +1140,7 @@ describe "the verify module:", ->
       '''
       nofLines = proof.split('\n').length
       for n in [1..nofLines]
-        result = verify._line n, proof
+        result = verifyLine n, proof
         console.log result if not result
         expect(result).to.be.true
     
@@ -1179,7 +1166,6 @@ describe "the verify module:", ->
         | ¬¬∃x (F(x) ∨ ¬ F(x) ) // negation intro 3-17
         | ∃x (F(x) ∨ ¬ F(x) )  // negation elim 18
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.true
       
     it "provides a sensible message when you make a mistake in citing a subproof of the wrong form", ->
@@ -1193,9 +1179,8 @@ describe "the verify module:", ->
         | | D
         | A → C	//arrow intro 4-6
       '''
-      verify.to proof
       line = proof.getLine(7)
-      result = verify._line line, proof
+      result = line.verify()
       console.log line.status.getMessage()
       expect(line.status.getMessage().search('undefined')).to.equal(-1)
       
@@ -1210,7 +1195,6 @@ describe "the verify module:", ->
         | | G(a)      // all elim 1
         | all x G(x)	// all intro 3-5
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.true
     it "allows conditional intro with complex predicates", ->
       proof = _parse '''
@@ -1221,7 +1205,6 @@ describe "the verify module:", ->
         | | F(a) → G(a)      // all elim 1
         | all x (F(x) → G(x))	// all intro 3-5
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.true
       
     it "allows the general conditional intro from LPL", ->
@@ -1233,7 +1216,6 @@ describe "the verify module:", ->
         | | G(a)      // all elim 1
         | all x (F(x) → G(x))	// all intro 3-5
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.true
       
     it "rejects an error with general conditional intro from LPL", ->
@@ -1245,7 +1227,6 @@ describe "the verify module:", ->
         | | F(a)      // all elim 1
         | all x (F(x) → G(x))	// all intro 3-5
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.false
 
     it "rejects errors with the general conditional intro from LPL", ->
@@ -1258,7 +1239,6 @@ describe "the verify module:", ->
         | | G(a)      // all elim 1
         | all x (F(x) → G(x))	// all intro 4-6
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.false
       
       
@@ -1280,7 +1260,6 @@ describe "the verify module:", ->
         | |A //∧Elim 9
         | B ∨ C //∨Elim 1,3-7,9-13
       '''
-      verify.to proof
       expect( proof.verify() ).to.be.false
       
       

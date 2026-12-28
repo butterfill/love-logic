@@ -2,7 +2,18 @@
 
 This guide is for anyone, and any coding agent, using the package in an application. (To change the library itself, read `AGENTS.md` at the top of the repository.)
 
-The package parses sentences of first-order logic, evaluates them, puts them in normal form and matches them against patterns. It also checks natural deduction (Fitch-style) proofs and tree proofs. The TypeScript declarations describe every function: `types/index.d.ts` here, or `dist/index.d.ts` in the published package.
+The package parses sentences of first-order logic, evaluates them, puts them in normal form and matches them against patterns. It also checks natural deduction (Fitch-style) proofs and tree proofs. The supported API is described in `types/index.d.ts` in the repository and `dist/index.d.ts` in the package. Other fields and methods on the returned objects are implementation details.
+
+## What counts as a correct answer?
+
+| Question | Check | What you still need to check |
+| --- | --- | --- |
+| Does a sentence parse? | `fol.parse(text, options)` returns an expression | The grammar also admits free variables and patterns for writing rules. Check any restrictions of the exercise. |
+| Is a deduction correct? | After parsing, `theProof.verify()` returns `true` | Compare `getPremises()` and `getConclusion()` with the assigned problem. An empty proof has no failing steps. |
+| Is a tree correct so far? | `root.verify().isCorrect` | Check the premises and whether the exercise requires closure or completion. |
+| Are two expressions structurally identical? | `a.isIdenticalTo(b)` | Different structures may still be logically equivalent. |
+
+A line can verify even if a cited step is wrong. Always check the whole proof. Use the returned verdict for decisions and the error text for display. A failed check can have an empty message.
 
 ## Before you start
 
@@ -18,9 +29,9 @@ The package parses sentences of first-order logic, evaluates them, puts them in 
 import { fol, proof, tree, symbols } from '@butterfill/awfol';
 ```
 
-The package is ESM only. `@butterfill/awfol/proofs` provides `proof`, `parseProof` and `tree`. `@butterfill/awfol/browser` provides the same as the main entry point. They all share the current dialect. (In 1.2.0 and earlier, each had its own.)
+The package is ESM only. `@butterfill/awfol/proofs` provides `proof`, `parseProof` and `tree`. `@butterfill/awfol/browser` provides the same as the main entry point. These ESM entry points share the current dialect within one loaded copy of the package. (In 1.2.0 and earlier, each had its own.)
 
-For a web page without a bundler, `dist/browser/love-logic.global.min.js` sets `window.fol`, `proof`, `tree`, `symbols` and `loveLogic`.
+For a web page without a bundler, `dist/browser/love-logic.global.min.js` sets `window.fol`, `proof`, `tree`, `symbols` and `loveLogic`. This standalone bundle has its own dialect setting.
 
 ## Dialects
 
@@ -31,7 +42,7 @@ For a web page without a bundler, `dist/browser/love-logic.global.min.js` sets `
 | `teller` | A Modern Formal Logic Primer | `Fa & Gb`, `A ⊃ B` | no |
 | `logicbook` | The Logic Book | `Fa & Gb`, `A ⊃ B` | yes |
 
-`fol.getAllDialectNamesAndDescriptions()` lists them. All of them accept words and several symbols for connectives, such as `A and B`, `A & B` or `A ∧ B`.
+`fol.getAllDialectNamesAndDescriptions()` lists these four. The additional `copi` dialect supports sentences only. Its proof checks return false. All of them accept words and several symbols for connectives, such as `A and B`, `A & B` or `A ∧ B`.
 
 You can specify a dialect when parsing:
 
@@ -45,7 +56,7 @@ What you get always uses that dialect, for writing, for checking and for anythin
 
 Otherwise, the current dialect is used. It is global. Changing it with `fol.setDialect('forallx')` also changes how existing sentences and proofs are written and checked, unless their dialect was specified. So in a server, or wherever several dialects are in use, specify the dialect.
 
-To show a stored sentence in another dialect, use `fol.parseUsingSystemParser(text, { dialect })`. This reads the notation of `lpl` and writes in the dialect given.
+To show a stored sentence in another dialect, use `fol.parseUsingSystemParser(text, { dialect })`. This reads the notation of `lpl` and writes in the dialect given. Treat the result as display text. Dialects that use single-letter predicates can print both `Cube(a)` and `Cylinder(a)` as `Ca`. Keep the original text and dialect for storage.
 
 ## Sentences
 
@@ -75,7 +86,7 @@ const world = {
 fol.parse('Cube(a) and Larger(a,b)').evaluate(world); // true
 ```
 
-Each predicate's extension is a list of tuples, even if it has one place. `evaluate` throws if a name is missing from the world or a variable is free.
+Each predicate's extension is a list of tuples, even if it has one place. Evaluation short-circuits. It throws only if it reaches an undefined name or free variable. Missing sentence letters and predicate extensions count as false. Supply a nonempty domain for ordinary first-order semantics. The normal form simplifications assume one.
 
 ### Normal forms
 
@@ -93,7 +104,7 @@ if (matches !== false) {
 }
 ```
 
-`findMatches` returns `false` if there is no match. `{}` is a match, for a pattern without metavariables. The values in `matches` have no methods of their own.
+`findMatches` returns `false` if there is no match. `{}` is a match, for a pattern without metavariables. The values in `matches` have no expression methods. You can pass earlier bindings as a second argument to `findMatches`. A success returns a fresh map, even when all bindings were already known.
 
 ## Proofs
 
@@ -120,7 +131,7 @@ if (typeof theProof === 'string') {
 
 ## Tree proofs
 
-`tree.makeTreeProof(text, options)` creates a tree proof. Its `verify()` returns `{ isCorrect, errorMessages }`, not a boolean. To store one, use `toBareTreeProof()`, and `tree.decorateTreeProof(stored, options)` to restore it. See [`docs/tree_proofs.md`](docs/tree_proofs.md). The package does not display tree proofs.
+`tree.makeTreeProof(text, options)` creates a tree proof. Its `verify()` returns `{ isCorrect, errorMessages }`. For a closed tableau require both `isCorrect` and `areAllBranchesClosed()`. For a finished tableau that may have open branches require both `isCorrect` and `areAllBranchesClosedOrOpen()`. The branch queries inspect markers without validating their use. To store one, use `toBareTreeProof()`, and `tree.decorateTreeProof(stored, options)` to restore it. See [`docs/tree_proofs.md`](docs/tree_proofs.md). The package does not display tree proofs.
 
 ## Installing
 
