@@ -273,7 +273,8 @@ exports.cloneExpression = cloneExpression
 
 # Create a string representation of a fol expression.
 # It uses the symbols that were specified when the expression was parsed (where these exist) unless param `o.replaceSymbols` is true or `o.symbols` is specified.
-expressionToString = (expression, o={}) ->
+expressionToString = (expression, o) ->
+  o = _.assign {}, o   # (Do not modify the caller’s object.)
   if o.symbols?
     o.replaceSymbols = true
   else 

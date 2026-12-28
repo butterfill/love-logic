@@ -200,8 +200,6 @@ expr.toString({ replaceSymbols: false });
 expr.toString({ replaceSymbols: true, symbols: fol.symbols.default });
 ```
 
-Use a new options object each time: `toString` sets `symbols` on the object it is given, so reusing one after changing dialect gives the old dialect's symbols.
-
 ### `expr.evaluate(world)`
 
 Evaluates an expression against a world object.

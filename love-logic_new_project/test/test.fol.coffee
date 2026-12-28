@@ -9,12 +9,24 @@ util = require '../util'
 fol = require '../fol'
 
 describe "`fol`", ->
+  describe "`setDialect`", ->
+    it "keeps the current dialect if asked for one that does not exist", ->
+      previous = fol.getCurrentDialectNameAndVersion()
+      expect(-> fol.setDialect('nonesuch')).to.throw(/unknown dialect/)
+      expect(-> fol.setDialect('teller', 'nonesuch')).to.throw(/unknown version/)
+      expect(fol.getCurrentDialectNameAndVersion()).to.deep.equal(previous)
+
   describe "`_decorate`", ->
     it "adds a `.toString` method that works", ->
       text = 'A ∧ B'
       e = fol.parse text
       result = e.toString()
       expect(result).to.equal(text)
+    it "has a `.toString` method that does not modify its options", ->
+      e = fol.parse 'A and B'
+      options = {replaceSymbols:false}
+      e.toString(options)
+      expect(options).to.deep.equal({replaceSymbols:false})
     it "adds a `.toString` method to components of an expression", ->
       e = fol.parse 'A and B'
       result = e.right.toString()
