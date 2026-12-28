@@ -28,6 +28,9 @@ POSITIONS =
 
 # Both walks visit children before parents, including null in ψ[α-->null].
 # Only walkMutate writes the callback's return values back into the tree.
+# `fn` is called with an expression, term or substitution, and `position` (see above).
+# Use `o.stopAtBinder` to ignore any quantifier binding this variable, and all it contains.
+# Both throw if given `undefined`, because getting it is almost certainly an error.
 walk = (expression, fn, o) ->
   traverse(expression, fn, o, false)
   return expression

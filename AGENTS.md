@@ -4,13 +4,13 @@ The active code is in `love-logic_new_project/`, published as `@butterfill/awfol
 
 If you want to use the package rather than change it, read `love-logic_new_project/README-awfol-library-AGENTS.md` instead.
 
-Run commands from `love-logic_new_project/`. `npm test` takes a few seconds; `npm run test:all` is what GitHub Actions runs. See `docs/testing.md` for how to replay the same inputs against two builds before changing verdicts or output.
+Run commands from `love-logic_new_project/`. `npm test` takes a few seconds; `npm run test:all` is what GitHub Actions runs. See `docs/testing.md` there before adding tests, and for how to compare two builds on the same inputs before a refactor.
 
 ## Do not change which proofs are accepted
 
 Whether a proof is accepted, and which sentences can be parsed, may only change with the maintainer's agreement. This holds even where the code differs from a textbook: differences may be deliberate, or may need discussing with lecturers. If you find one, report it with an example proof.
 
-Use `types/index.d.ts` for the supported API and the package guide for what each verdict establishes. Preserve the bare tree format, stored sentence syntax, verification results and diagnostic text. The export checks in `test-package/public-api.test.mjs` cover names, not all behavior. If you change what a function accepts or returns, update `types/index.d.ts` and `test-package/usage.test.mjs`.
+Do not remove anything from the public API because it looks unused here: applications use it. (`tree` was once left out of the package for this reason.) Use `types/index.d.ts` for the supported API and the package guide for what each verdict establishes. Preserve the bare tree format, stored sentence syntax, verification results and diagnostic text. The export checks in `test-package/public-api.test.mjs` cover names, not all behavior. If you change what a function accepts or returns, update `types/index.d.ts` and `test-package/usage.test.mjs`.
 
 ## Expressions
 
