@@ -31,9 +31,8 @@ find = (expression, pattern, _matches={}) ->
   matchFinder = (patternWithSubsDone) ->
     newMatches = findWithoutApplyingSubs(expression, patternWithSubsDone, _matches)
     return undefined if newMatches is false
-    for k,v of newMatches
-      newMatches[k] = util.cloneExpression v
-    return newMatches
+    # If no new variable was bound, newMatches is the caller's map.
+    return _.mapValues(newMatches, util.cloneExpression)
 
   # Note: `or false` so that `.find` returns false when `doAfterApplyingSubstitutions`
   # returns `undefined`.

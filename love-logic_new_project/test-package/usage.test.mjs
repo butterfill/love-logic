@@ -76,6 +76,11 @@ test('matching and substituting', () => {
   const matches = fol.parse('A and F(b)').findMatches(pattern);
   assert(matches);
   assert.equal(matches['φ'].letter, 'A');
+  const prior = Object.freeze({ φ: fol.parse('A') });
+  const repeated = fol.parse('A').findMatches(fol.parse('φ'), prior);
+  assert(repeated);
+  assert.notEqual(repeated.φ, prior.φ);
+  assert.equal(prior.φ.clone().toString(), 'A');
   assert.equal(pattern.applyMatches(matches).toString(), 'A ∧ F(b)');
   assert.equal(fol.parse('A').findMatches(pattern), false);
   assert.equal(fol.parse('F(a)[a-->b]').applySubstitutions()?.toString(), 'F(b)');

@@ -178,7 +178,7 @@ export interface DecoratedExpression extends ExpressionParts<DecoratedExpression
    * `false` does not show that they are not logically equivalent.
    */
   isPNFExpressionEquivalent(other: ExpressionData): boolean;
-  /** Throws if a name is missing from `world` or a variable is free. */
+  /** Throws on reaching an undefined name or free variable. Evaluation short-circuits. */
   evaluate(world: World): boolean;
 }
 
@@ -191,7 +191,7 @@ export interface ProofStatus {
 
 export interface ProofLine {
   type: 'line' | 'blank_line' | 'divider' | 'close_branch' | 'open_branch';
-  /** The number as written in the proof, if there is one: not always a numeral. */
+  /** Label used for citations, assigned by position if omitted. May include non-digits. */
   number: string;
   /** Position in the text, counting from 1. */
   lineNumberInSource: number;
@@ -226,7 +226,7 @@ export interface Proof {
   /** Only call this after `verify`. (Before that, most mistakes are not listed.) */
   listErrorMessages(): string;
   /**
-   * `lineNumber` is the position in the text, counting from 1, not the number written in the
+   * `lineNumber` is the position within this block, counting from 1, not the label in the
    * proof. Throws if there is no such line.
    */
   getLine(lineNumber: number): ProofLine;
@@ -279,7 +279,8 @@ export interface FolApi {
   /**
    * Get the active symbol table, or a named symbol table if provided.
    */
-  getSymbols(name?: string): Symbols;
+  getSymbols(): Symbols;
+  getSymbols(name?: string): Symbols | undefined;
   symbols: Record<string, Symbols>;
   /**
    * Internal compatibility hook retained for older consumers.
