@@ -25,8 +25,16 @@ sameValue = (a, b, inProgress=[]) ->
   return false if kind is '[object Array]' and a.length isnt b.length
   return false if kind is '[object Object]' and getRecordType(a) isnt getRecordType(b)
 
-  return true if inProgress.some(([x, y]) -> x is a and y is b)
+  # A cycle must return to the same pair on both sides.
+  for [x, y] in inProgress
+    return x is a and y is b if x is a or y is b
   inProgress = inProgress.concat([[a, b]])
+  if kind is '[object Array]'
+    # Only indexed entries belong to a tuple. A gap differs from an explicit undefined.
+    for i in [0...a.length]
+      return false unless has(a, i) is has(b, i) and sameValue(a[i], b[i], inProgress)
+    return true
+
   keys = Object.keys(a)
   return false unless keys.length is Object.keys(b).length
   return keys.every (key) ->
@@ -37,8 +45,10 @@ isObject = (value) -> typeof value is 'object' and value isnt null
 # Records of different classes are different.  All those without a class are of one type.
 getRecordType = (record) ->
   prototype = Object.getPrototypeOf(record)
-  return null if prototype is null or Object.getPrototypeOf(prototype) is null
-  return prototype
+  while prototype? and Object.getPrototypeOf(prototype)?
+    return prototype.constructor if has(prototype, 'constructor')
+    prototype = Object.getPrototypeOf(prototype)
+  return null
 
 has = (object, key) -> Object::hasOwnProperty.call(object, key)
 

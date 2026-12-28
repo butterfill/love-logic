@@ -212,3 +212,37 @@ describe 'evaluate.evaluate', ->
 
   it "returns false when predicates is omitted from the world", ->
     expect(evaluate('F(a)', {domain:[1], names:{a:1}})).to.be.false
+
+  it 'compares tuples by their entries even when they carry metadata', ->
+    tuple = [1]
+    tuple.label = 'example'
+    expect(evaluate('F(a)', {names:{a:1}, predicates:{F:[tuple]}})).to.be.true
+
+  it 'compares records by own properties while distinguishing classes', ->
+    class Point
+    a = Object.create({label:'inherited'})
+    b = {}
+    expect(evaluate('a=b', {domain:[a], names:{a,b}})).to.be.true
+    expect(evaluate('a=b', {domain:[a], names:{a,b:new Point()}})).to.be.false
+
+  it 'matches cycles only when they return to corresponding records', ->
+    a = {}
+    a.next = a
+    b = {}
+    b.next = b
+    world = {domain:[a], names:{a,b}, predicates:{F:[[a]]}}
+    expect(evaluate('a=b', world)).to.be.true
+    b.next = {next:b}
+    expect(evaluate('a=b', world)).to.be.false
+    expect(evaluate('F(b)', world)).to.be.false
+
+  it 'compares nested dates by value and typed arrays by reference', ->
+    bytes = new Uint8Array([1])
+    a = {parts:[new Date(0), bytes]}
+    b = {parts:[new Date(0), bytes]}
+    world = {domain:[a], names:{a,b}, predicates:{F:[[a]]}}
+    expect(evaluate('a=b', world)).to.be.true
+    expect(evaluate('F(b)', world)).to.be.true
+    b.parts[1] = new Uint8Array([1])
+    expect(evaluate('a=b', world)).to.be.false
+    expect(evaluate('F(b)', world)).to.be.false
